@@ -2,3 +2,4 @@ servidor/config.local.json
 servidor/local/
 __pycache__/
 *.zip
+servidor/apps.local.json

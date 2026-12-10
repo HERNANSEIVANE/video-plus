@@ -358,11 +358,6 @@ function dibujarCuentasHtml(p) {
       <div class="cab-red"><span class="ico ${r}">${LETRA[r]}</span><b>${RED[r]}</b>
         <button class="conectar" data-conectar="${r}">+ ${k.ok ? 'Volver a conectar' : 'Conectar'}</button></div>
       ${caja}
-      <div class="app-datos" data-app="${r}" style="display:none">
-        <p class="sub">Es la primera vez: ${RED[r]} pide los datos de una app de desarrollador (se cargan una sola vez). En <b>${t.portal}</b>: ${t.pasos}</p>
-        ${t.oauth ? `<p>Dirección de vuelta: <span class="vuelta">${esc(estado.base)}/oauth/vuelta/${b}</span></p>` : ''}
-        ${camposApp(t, cu, 'data-app-b')}
-        <button class="principal chico" data-guardar-conectar="${r}">Guardar y conectar</button></div>
     </div>`;
   }).join('');
 }
@@ -485,8 +480,7 @@ $('#perfil-editor').addEventListener('click', async (e) => {
     if (con) {
       const r = con.dataset.conectar, b = BLOQUE_DE[r];
       if (appCargada(p, b)) { window.open(urlConectar(p, b), '_blank'); return; }
-      const panel = document.querySelector(`[data-app="${r}"]`);
-      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+      toast(`${RED[r]} todavía no está habilitado en el servidor de Video Plus.`);
       return;
     }
     const gc = e.target.closest('[data-guardar-conectar]');

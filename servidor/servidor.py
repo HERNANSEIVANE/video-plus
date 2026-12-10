@@ -19,6 +19,7 @@ TRABAJOS_DIR = os.path.join(LOCAL, 'trabajos')
 SUBIDAS = os.path.join(LOCAL, 'subidas')
 LOGOS = os.path.join(LOCAL, 'logos')
 CONFIG = os.path.join(AQUI, 'config.local.json')
+APPS_LOCAL = os.path.join(AQUI, 'apps.local.json')
 TRABAJOS = os.path.join(LOCAL, 'trabajos.json')
 COOKIES = os.path.join(LOCAL, 'cookies.txt')
 for d in (LOCAL, TRABAJOS_DIR, SUBIDAS, LOGOS):
@@ -102,6 +103,10 @@ def cfg():
         c.setdefault('apps', {})
         for b in BLOQUES:
             c['apps'].setdefault(b, {})
+        # apps.local.json: los datos de las apps de Video Plus en cada red, cargados una sola vez (nunca en pantalla)
+        for b, datos in (_leer(APPS_LOCAL, {}) or {}).items():
+            if b in BLOQUES and isinstance(datos, dict):
+                c['apps'][b].update({k: str(v).strip() for k, v in datos.items() if k in redes.CLAVES_APP[b] and str(v).strip()})
         for p in c['perfiles']:
             p.setdefault('cuentas', {})
             for b in BLOQUES:
