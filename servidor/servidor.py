@@ -366,7 +366,7 @@ def vista_cfg(c):
 
 # ============================== HTTP ==============================
 
-TIPOS = {'.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+TIPOS = {'.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
          '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml'}
 
 
@@ -455,6 +455,15 @@ class H(BaseHTTPRequestHandler):
                 return self.archivo('panel.html', h.encode('utf-8'))
             if ruta in ('/app.js', '/estilo.css') or re.fullmatch(r'/iconos/icono(16|32|48|128)\.png', ruta):
                 return self.archivo(os.path.join(WEB, ruta[1:]))
+            m = re.fullmatch(r'/legal/([a-zA-Z0-9_-]*(?:\.(?:html|txt))?)', ruta)
+            if m:  # páginas públicas (privacidad, condiciones, archivos de verificación de dominio): servidor/local/legal/
+                nombre = m.group(1) or 'index.html'
+                if '.' not in nombre:
+                    nombre += '.html'
+                ruta_legal = os.path.join(LOCAL, 'legal', nombre)
+                if os.path.exists(ruta_legal):
+                    return self.archivo(ruta_legal, cache='public, max-age=300')
+                return self.json(404, {'error': 'no existe'})
             if ruta == '/robots.txt':
                 return self.html(200, 'User-agent: *\nDisallow: /\n')
             if ruta == '/api/estado':
@@ -553,7 +562,10 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
             return self.pagina_conexion(400, f'{self.NOMBRE_BLOQUE[b]}: falta la app',
                                         f'<p>Falta configurar la app de {self.NOMBRE_BLOQUE[b]} en Ajustes (se hace una sola vez).</p>',
                                         self.url_siguiente(pid, cola))
-        redirect = self.base_publica() + '/oauth/vuelta/' + b
+        base = self.base_publica()
+        if b == 'tiktok' and base.startswith('http://') and c.get('direccion_publica'):
+            base = c['direccion_publica'].rstrip('/')  # TikTok solo acepta direcciones de vuelta https (Cloudflare)
+        redirect = base + '/oauth/vuelta/' + b
         state = secrets.token_urlsafe(24)
         verificador = hashlib.sha256((state + SECRETO_LOCAL).encode()).hexdigest()
         with candado:
