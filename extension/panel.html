@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Video Plus</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <div class="marca"><img src="iconos/icono32.png" alt="">Video <b>Plus</b></div>
+  <nav>
+    <a href="#nuevo" data-tab="nuevo">Nuevo</a>
+    <a href="#publicaciones" data-tab="publicaciones">Publicaciones <span id="contador"></span></a>
+    <a href="#perfiles" data-tab="perfiles">Perfiles</a>
+    <a href="#ajustes" data-tab="ajustes">Ajustes</a>
+  </nav>
+  <div id="usuario"></div>
+</header>
+<div id="aviso-servidor" class="aviso" style="display:none"></div>
+
+<main>
+<!-- ===================== NUEVO ===================== -->
+<section id="tab-nuevo" class="tab">
+  <h1>Pasar un video</h1>
+  <p class="sub">Elegí el perfil, pegá el enlace o subí el archivo. Se usa el logo, el formato y las cuentas de ese perfil.</p>
+
+  <div class="tarjeta">
+    <h2>Perfil <a href="#perfiles" class="enlace-chico">Administrar perfiles</a></h2>
+    <div id="perfiles-elegir" class="chips"></div>
+  </div>
+
+  <div class="tarjeta">
+    <h2><span class="n">1</span> El video</h2>
+    <div class="dos">
+      <label>Enlace
+        <input id="url" type="url" placeholder="https://x.com/... · youtube.com/... · instagram.com/reel/...">
+        <small>X, YouTube, Instagram, TikTok, Facebook, LinkedIn, Vimeo y más.</small>
+      </label>
+      <label>o archivo
+        <input id="archivo" type="file" accept="video/*">
+        <small id="estado-subida">Hasta 1,5 GB.</small>
+      </label>
+    </div>
+  </div>
+
+  <div class="tarjeta">
+    <h2><span class="n">2</span> Cómo adaptarlo</h2>
+    <div class="opciones" id="formatos"></div>
+    <div class="tres">
+      <label>Desde (segundos)<input id="inicio" type="number" min="0" step="0.5" placeholder="0"></label>
+      <label>Hasta (segundos)<input id="fin" type="number" min="0" step="0.5" placeholder="hasta el final"></label>
+      <label class="check logo-check"><input id="logo" type="checkbox"> <img id="logo-mini" alt=""> <span id="logo-texto">Poner el logo</span></label>
+    </div>
+  </div>
+
+  <div class="tarjeta">
+    <h2><span class="n">3</span> Título y texto</h2>
+    <label>Título <small>(YouTube, Facebook y LinkedIn). Vacío = el del video original.</small>
+      <input id="titulo" maxlength="100"></label>
+    <label>Texto de la publicación <small>Vacío = la descripción del video original.</small>
+      <textarea id="texto" rows="4"></textarea></label>
+    <label>Hashtags <small>Separados por espacio o coma. Vienen del perfil; podés cambiarlos para este video.</small>
+      <input id="hashtags" placeholder="#pymes #emprendedores"></label>
+    <small>X corta el texto en 280 caracteres. Si el video dura más de 2:20, a X se sube solo el comienzo.</small>
+  </div>
+
+  <div class="tarjeta">
+    <h2><span class="n">4</span> Dónde publicarlo</h2>
+    <div class="redes" id="redes-elegir"></div>
+    <label class="check"><input id="revisar" type="checkbox"> Revisar el video antes de publicar</label>
+    <label class="check"><input id="derechos" type="checkbox"> Tengo derechos o permiso del autor para usar y republicar este video.</label>
+    <button id="enviar" class="principal">Pasar video</button>
+    <p id="msg-nuevo" class="msg"></p>
+  </div>
+</section>
+
+<!-- ===================== PUBLICACIONES ===================== -->
+<section id="tab-publicaciones" class="tab">
+  <h1>Publicaciones</h1>
+  <p class="sub">Se procesan de a uno, en orden. La pantalla se actualiza sola.</p>
+  <div class="filtro"><select id="filtro-perfil"></select></div>
+  <div id="lista"></div>
+</section>
+
+<!-- ===================== PERFILES ===================== -->
+<section id="tab-perfiles" class="tab">
+  <h1>Perfiles</h1>
+  <p class="sub">Cada perfil tiene su logo, su formato, sus hashtags y sus propias cuentas en cada red. No se mezclan.</p>
+  <div class="perfiles">
+    <aside>
+      <div id="perfiles-lista"></div>
+      <div class="nuevo-perfil">
+        <input id="perfil-nuevo-nombre" placeholder="Nombre del perfil nuevo">
+        <button id="perfil-crear">+ Crear perfil</button>
+      </div>
+    </aside>
+    <div id="perfil-editor"></div>
+  </div>
+</section>
+
+<!-- ===================== AJUSTES ===================== -->
+<section id="tab-ajustes" class="tab">
+  <h1>Ajustes</h1>
+
+  <div class="tarjeta" id="tarjeta-servidor" style="display:none">
+    <h2>Servidor</h2>
+    <p class="sub">La extensión le manda los videos al servidor de Video Plus, que es el que los baja, los adapta y los publica.
+      En la PC donde corre, la dirección es <b>http://127.0.0.1:8780</b>. Desde otra PC, usá la dirección de Cloudflare (https://...).</p>
+    <div class="fila-servidor">
+      <input id="servidor-url" placeholder="http://127.0.0.1:8780">
+      <button id="servidor-guardar">Guardar y probar</button>
+    </div>
+    <p id="servidor-estado" class="msg"></p>
+  </div>
+
+  <h2 class="titulo-seccion">Apps de cada red</h2>
+  <p class="sub">Para publicar, cada red pide una app creada en su portal de desarrolladores. Se cargan una sola vez y sirven para
+    todos los perfiles: después, en cada perfil, conectás la cuenta que corresponde.</p>
+  <div id="apps"></div>
+
+  <div class="tarjeta">
+    <h2>Cookies para descargar</h2>
+    <p class="sub">Algunos videos de X, Instagram o YouTube solo se bajan con una sesión iniciada. Exportá las cookies del navegador
+      en formato Netscape (cookies.txt) y subilas acá.</p>
+    <p id="cookies-estado"></p>
+    <input id="cookies-archivo" type="file" accept=".txt">
+    <button id="cookies-quitar" class="sec">Quitar cookies</button>
+  </div>
+</section>
+</main>
+
+<div id="toast"></div>
+<script src="ext.js"></script>
+</body>
+</html>

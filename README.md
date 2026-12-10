@@ -1,0 +1,80 @@
+# Video Plus
+
+Extensión de Chrome que toma un video, lo adapta y lo publica en otras redes o cuentas: Instagram, Facebook, YouTube, TikTok, LinkedIn y X. El video puede venir de la página que estás viendo, de un enlace o de un archivo.
+
+La extensión es la pantalla. El trabajo (bajar, adaptar y publicar) lo hace el servidor que corre en esta PC. La misma pantalla funciona también como página web, servida por el servidor.
+
+## Instalar
+
+1. Arrancá el servidor con doble clic en `iniciar_servidor.cmd`. Queda en segundo plano en http://127.0.0.1:8780 y no arranca solo con Windows. Lo que pasa queda en `servidor/local/servidor.log`.
+2. Para cargar la extensión, abrí `chrome://extensions`, activá el "Modo de desarrollador", tocá "Cargar descomprimida" y elegí la carpeta `extension`.
+3. Para subirla a la Chrome Web Store, usá `video-plus-<versión>.zip`. Antes de cada versión nueva, subí `version` en `extension/manifest.json` y volvé a armar el zip.
+4. Para usarla desde otra PC, en **Ajustes > Servidor** poné la dirección de Cloudflare (https://...). La extensión pide permiso solo para esa dirección. Si Cloudflare Access pide iniciar sesión, aparece un aviso con el botón para hacerlo.
+
+## Uso
+
+- **Ícono de la extensión**: si estás en una página de video (X, YouTube, Instagram, TikTok, Facebook, LinkedIn, Vimeo y otros), abre la pantalla con ese enlace ya cargado.
+- **Botón derecho**: "Pasar este video con Video Plus" sobre un enlace (por ejemplo, la fecha de un tuit), un video o la página.
+- **Nuevo**: elegí el perfil, pegá el enlace o subí el archivo. El formato, el logo, los hashtags y las redes vienen del perfil, y podés cambiarlos para ese video. Tildá que tenés derechos sobre el video y tocá "Pasar video".
+- **Publicaciones**: muestra el estado de cada video y de cada red, con el link a lo publicado. Si tildaste "Revisar antes de publicar", ahí ves el video adaptado, corregís el texto y lo aprobás.
+- **Perfiles**: ver la sección siguiente.
+- **Ajustes**: la dirección del servidor, las apps de cada red y las cookies para descargar.
+
+## Perfiles
+
+Cada perfil (por ejemplo, una marca o un cliente) tiene lo suyo, sin mezclarse con los demás:
+
+- Su logo, con la ubicación, el tamaño y la opacidad.
+- Su formato por defecto, sus hashtags y las redes que se marcan de entrada.
+- **Sus propias cuentas en cada red**. El YouTube, la página de Facebook, el Instagram, el TikTok, el LinkedIn y el X de un perfil no los usa otro.
+
+Las apps de desarrollador de cada red se cargan una sola vez, en Ajustes, y sirven para todos los perfiles. En cada perfil se toca "Conectar" y se entra con la cuenta de ese perfil.
+
+"Duplicar" copia el logo, el formato y los hashtags, pero no las cuentas: esas se conectan aparte. Cada publicación guarda en qué perfil se hizo, y en Publicaciones se puede filtrar por perfil.
+
+## Qué hace con el video
+
+- Lo baja con yt-dlp. Para videos que piden una sesión iniciada, se cargan cookies en Ajustes.
+- Lo vuelve a codificar con ffmpeg (el de imageio-ffmpeg) en uno de estos formatos: vertical 9:16 con fondo difuminado, vertical recortado, cuadrado, horizontal 16:9 o como viene.
+- Si se le pide, le recorta el tramo y le pone el logo del perfil.
+- Si el video supera el tope de una red, a esa red se sube solo el comienzo. X tiene un tope de 140 segundos, TikTok de 10 minutos e Instagram y LinkedIn de 15.
+- Recorta el texto al largo que acepta cada red. En X son 280 caracteres.
+- Procesa un video por vez, en orden. Si se apaga la PC, al volver a arrancar retoma los que quedaron a medias.
+
+## Redes
+
+Cada red necesita una app propia creada en su portal de desarrolladores. En Ajustes, cada tarjeta explica qué hay que crear y muestra la dirección de vuelta que hay que registrar.
+
+| Red | Cómo se conecta | Limitación |
+|---|---|---|
+| YouTube | OAuth de Google (console.cloud.google.com) | Hasta que Google audite el proyecto, los videos suben como privados. |
+| Facebook e Instagram | OAuth de Meta (developers.facebook.com) | El Instagram tiene que ser profesional y estar vinculado a la página. |
+| TikTok | OAuth (developers.tiktok.com) | Exige https, así que se conecta desde la dirección de Cloudflare. Sin auditoría, el video llega como borrador. |
+| LinkedIn | OAuth (linkedin.com/developers) | El permiso dura 60 días. |
+| X | Las 4 claves de la app (developer.x.com) | Cada publicación se paga con créditos. |
+
+La dirección de vuelta se arma con la dirección desde la que se abrió la app. Si conectás desde `127.0.0.1`, registrá `http://127.0.0.1:8780/oauth/vuelta/<red>`. Si conectás desde Cloudflare, registrá `https://<subdominio>/oauth/vuelta/<red>`.
+
+## Acceso desde afuera (Cloudflare)
+
+El túnel `cloudflared` ya corre como servicio de Windows y se administra desde el panel de Cloudflare.
+
+1. En Zero Trust, andá a Networks > Tunnels, elegí el túnel y entrá en Public Hostname. Agregá un subdominio (por ejemplo, `videos.tudominio.com`) con el servicio `http://127.0.0.1:8780`.
+2. En Access > Applications, creá una aplicación para ese subdominio con la política de los mails que pueden entrar.
+
+La app muestra quién entró con el encabezado `Cf-Access-Authenticated-User-Email`.
+
+## Seguridad
+
+- El servidor escucha solo en 127.0.0.1. Desde afuera se llega únicamente por el túnel, que exige el login de Cloudflare Access.
+- Los secretos se guardan en `servidor/config.local.json` y nunca se mandan al navegador.
+- Los pedidos que cambian algo tienen que traer el encabezado `X-Pasa-Video`, así otra página no puede mandarlos.
+- No se publica nada sin tildar que hay derechos sobre el video.
+
+## Archivos
+
+- `servidor/servidor.py`: el servidor HTTP, la cola y las conexiones OAuth.
+- `servidor/proceso.py`: la descarga y la edición.
+- `servidor/redes.py`: la publicación en cada red.
+- `extension/`: la extensión. `panel.html`, `app.js` y `estilo.css` son la pantalla, y la versión web del servidor usa esos mismos archivos. `ext.js` lee la dirección del servidor (solo en la extensión). `fondo.js` maneja el ícono y el menú del botón derecho.
+- `servidor/local/`: los videos, el registro de trabajos, los logos de cada perfil, las cookies y el log. Está en `.gitignore`.
