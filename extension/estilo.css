@@ -136,3 +136,16 @@ button.chico { margin:0; padding:10px 18px; font-size:15px; }
 .cab-conexion .fila { margin:0; }
 details.avanzado { margin-top:10px; font-size:14px; }
 details.avanzado summary { color:var(--gris); cursor:pointer; }
+.red-con { padding:16px 20px; }
+.cab-red { display:flex; align-items:center; gap:10px; font-size:17px; }
+.cab-red b { min-width:110px; padding-right:16px; border-right:1px solid var(--borde); }
+button.conectar { margin-left:6px; background:#fff; color:#2880d2; border:1px solid #2880d2; border-radius:6px; padding:6px 18px; font-weight:600; }
+button.conectar:hover { background:#eef6fd; }
+.cuenta-box { display:flex; align-items:center; gap:12px; border:1px solid var(--borde); border-radius:10px; padding:12px 16px; margin-top:14px; max-width:520px; flex-wrap:wrap; }
+.cuenta-box img { width:44px; height:44px; border-radius:50%; object-fit:cover; }
+.cuenta-box .activa { display:block; color:#1e9e55; font-size:13px; }
+.cuenta-acciones { margin-left:auto; display:flex; gap:10px; align-items:end; }
+.cuenta-acciones label { margin:0; font-size:13px; }
+.cuenta-acciones select { margin-top:2px; font-size:13px; }
+button.enlace { background:none; border:none; color:var(--gris); text-decoration:underline; padding:0; font-size:13px; }
+.app-datos { margin-top:14px; border-top:1px dashed var(--borde); padding-top:12px; }

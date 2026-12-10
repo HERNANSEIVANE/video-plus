@@ -18,7 +18,7 @@ La extensión es la pantalla. El trabajo (bajar, adaptar y publicar) lo hace el 
 - **Nuevo**: elegí el perfil, pegá el enlace o subí el archivo. El logo, los hashtags, las redes marcadas y el formato de cada red vienen del perfil, y podés cambiarlos para ese video. Cada red recibe su propia versión del video. Tildá que tenés derechos sobre el video y tocá "Pasar video".
 - **Publicaciones**: muestra el estado de cada video y de cada red, con el link a lo publicado. Si tildaste "Revisar antes de publicar", ahí ves el video adaptado, corregís el texto y lo aprobás.
 - **Perfiles**: ver la sección siguiente.
-- **Ajustes**: la dirección del servidor, las apps de cada red (una sola vez) y las cookies para descargar.
+- **Ajustes**: la dirección del servidor y las cookies para descargar.
 
 ## Perfiles
 
@@ -28,9 +28,9 @@ Cada perfil (por ejemplo, una marca o un cliente) tiene lo suyo, sin mezclarse c
 - Sus hashtags y, red por red, si se marca de entrada y en qué formato sale.
 - **Sus propias cuentas en cada red**. El YouTube, la página de Facebook, el Instagram, el TikTok, el LinkedIn y el X de un perfil no los usa otro.
 
-- **Sus propias cuentas en cada red**, que se conectan con un botón: "Conectar" en cada red, o "Conectar todas las redes", que va red por red sola en una pestaña. Al entrar se elige la cuenta o el canal de ese perfil.
+- **Sus propias cuentas en cada red**: una fila por red con el botón "+ Conectar" y, debajo, la cuenta conectada ("Activa"). Al entrar se elige la cuenta o el canal de ese perfil.
 
-Las apps de desarrollador de cada red se configuran una sola vez, en Ajustes, y sirven para todos los perfiles y canales. Si hiciera falta, un perfil puede usar otra app propia (opcional, en la tarjeta de la red).
+La primera vez que se toca "+ Conectar" en una red, se piden los datos de la app de desarrollador de esa red (con las instrucciones) y después se conecta.
 
 Los cambios se guardan solos, sin botón.
 
@@ -47,7 +47,7 @@ Los cambios se guardan solos, sin botón.
 
 ## Redes
 
-Cada red necesita una app propia creada en su portal de desarrolladores. Se carga una sola vez, en Ajustes: la tarjeta de cada red explica qué hay que crear y muestra la dirección de vuelta que hay que registrar. X también se conecta con un botón (OAuth 2.0).
+Cada red necesita una app propia creada en su portal de desarrolladores. Se pide la primera vez que se toca "+ Conectar": el recuadro explica qué hay que crear y muestra la dirección de vuelta que hay que registrar. X también se conecta con un botón (OAuth 2.0).
 
 | Red | Cómo se conecta | Limitación |
 |---|---|---|

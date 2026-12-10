@@ -259,7 +259,7 @@ $('#lista').addEventListener('click', async (e) => {
 });
 
 // ====================== PERFILES ======================
-// Apps de cada red: se configuran una sola vez (Ajustes) y sirven para todos los perfiles y canales.
+// Datos técnicos de la app de cada red: se piden solo la primera vez que se toca "+ Conectar" en un perfil.
 const CUENTAS = [
   { b: 'youtube', redes: ['youtube'], titulo: 'YouTube', portal: 'console.cloud.google.com', oauth: true,
     pasos: 'Creá un proyecto, activá "YouTube Data API v3", configurá la pantalla de consentimiento y creá un ID de cliente OAuth de tipo "Aplicación web" con esta dirección de vuelta. Hasta que Google audite el proyecto, los videos suben como privados.',
@@ -280,7 +280,6 @@ const CUENTAS = [
 const opcionesSel = (pares, actual) => pares.map(([v, n]) => `<option value="${v}" ${actual === v ? 'selected' : ''}>${n}</option>`).join('');
 
 const appCargada = (p, b) => !!p.hay_app[b];
-const appComun = (b) => { const a = estado.config.apps[b] || {}; return CUENTAS.find((t) => t.b === b).campos.every(([k]) => a[k]); };
 // campos de los datos de una app: en Ajustes (común) o en un perfil (propia, opcional)
 function camposApp(t, datos, atributo) {
   return `<div class="dos">${t.campos.map(([k, n, secreto]) => `<label>${n}<input ${secreto ? 'type="password"' : ''} ${atributo}="${t.b}" data-k="${k}"
@@ -334,36 +333,37 @@ function dibujarPerfiles() {
       </tbody></table>
     </div>
     <h2 class="titulo-seccion">Cuentas de ${esc(p.nombre)}</h2>
-    <p class="sub">Tocá "Conectar" y entrá con la cuenta de ${esc(p.nombre)} en cada red (si tenés varios canales, elegí el de ${esc(p.nombre)}).
-      "Conectar todas" va red por red solo, en una pestaña.</p>
-    <div class="fila" style="margin-bottom:14px"><button id="pe-conectar-todas" class="principal">Conectar todas las redes</button></div>
+    <p class="sub">Tocá "+ Conectar" y entrá con la cuenta de ${esc(p.nombre)} (si tenés varios canales, elegí el de ${esc(p.nombre)}).</p>
     <div id="pe-cuentas">${dibujarCuentasHtml(p)}</div>`;
   posicionarMock();
 }
 
+const ORDEN_CONEXION = ['linkedin', 'tiktok', 'youtube', 'facebook', 'instagram', 'x'];
+const BLOQUE_DE = { youtube: 'youtube', facebook: 'meta', instagram: 'meta', tiktok: 'tiktok', linkedin: 'linkedin', x: 'x' };
+const urlConectar = (p, b) => `${BASE}/oauth/inicio/${b}?perfil=${p.id}`;
+
 function dibujarCuentasHtml(p) {
-  return CUENTAS.map((t) => {
-    const cu = p.cuentas[t.b] || {};
-    const est = t.redes.map((r) => { const k = p.conectadas[r] || {};
-      return `<span>${RED[r]}: ${k.ok ? `<span class="ok">conectado</span> ${esc(k.cuenta || '')}` : '<span class="no">sin conectar</span>'}</span>`; }).join(' · ');
-    const conectada = t.redes.some((r) => (p.conectadas[r] || {}).ok);
-    const hayApp = appCargada(p, t.b);
-    let extra = '';
-    if (t.b === 'youtube') extra = `<label>Visibilidad<select data-cb="youtube" data-k="privacidad">${opcionesSel([['public', 'Público'], ['unlisted', 'No listado'], ['private', 'Privado']], cu.privacidad || 'public')}</select></label>`;
-    if (t.b === 'meta' && cu.paginas?.length) extra = `<label>Página donde publicar<select data-cb="meta" data-k="pagina_elegida">${opcionesSel(cu.paginas.map((x) => [x.id, x.nombre + (x.ig_usuario ? ' · Instagram @' + x.ig_usuario : ' · sin Instagram')]), cu.pagina_elegida)}</select></label>`;
-    if (t.b === 'tiktok') extra = `<div class="dos"><label>Cómo publicar<select data-cb="tiktok" data-k="modo">${opcionesSel([['borrador', 'Borrador en la app de TikTok'], ['directo', 'Publicar directo (app auditada)']], cu.modo || 'borrador')}</select></label>
-      <label>Privacidad al publicar directo<select data-cb="tiktok" data-k="privacidad">${opcionesSel([['SELF_ONLY', 'Solo yo'], ['PUBLIC_TO_EVERYONE', 'Público'], ['MUTUAL_FOLLOW_FRIENDS', 'Amigos']], cu.privacidad || 'SELF_ONLY')}</select></label></div>`;
-    return `<div class="tarjeta conexion" data-tarjeta="${t.b}">
-      <div class="cab-conexion"><h2><span class="ico ${t.redes[0]}">${LETRA[t.redes[0]]}</span>${t.titulo}</h2>
-        <div class="fila">
-          ${hayApp ? `<a href="${BASE}/oauth/inicio/${t.b}?perfil=${p.id}" target="_blank" rel="noopener"><button class="${conectada ? '' : 'principal'} chico">${conectada ? 'Volver a conectar' : 'Conectar'}</button></a>`
-                   : `<span class="no chico-estado">Falta la app de ${t.titulo} en <a href="#ajustes">Ajustes</a></span>`}
-          ${conectada ? `<button class="peligro chico" data-desconectar="${t.b}">Desconectar</button>` : ''}</div></div>
-      <div>${est}</div>
-      ${conectada ? extra : ''}
-      <details class="avanzado" ${p.app_propia[t.b] ? 'open' : ''}><summary>Usar otra app solo para este perfil (opcional)</summary>
-        <p class="sub">Normalmente no hace falta: la app de Ajustes sirve para todos los perfiles y canales.</p>
-        ${camposApp(t, cu, 'data-cb')}</details></div>`;
+  return ORDEN_CONEXION.map((r) => {
+    const b = BLOQUE_DE[r], t = CUENTAS.find((x) => x.b === b);
+    const cu = p.cuentas[b] || {}, k = p.conectadas[r] || {};
+    let opciones = '';
+    if (r === 'youtube') opciones = `<label>Visibilidad<select data-cb="youtube" data-k="privacidad">${opcionesSel([['public', 'Público'], ['unlisted', 'No listado'], ['private', 'Privado']], cu.privacidad || 'public')}</select></label>`;
+    if (r === 'facebook' && cu.paginas?.length > 1) opciones = `<label>Página<select data-cb="meta" data-k="pagina_elegida">${opcionesSel(cu.paginas.map((x) => [x.id, x.nombre + (x.ig_usuario ? ' · Instagram @' + x.ig_usuario : '')]), cu.pagina_elegida)}</select></label>`;
+    if (r === 'tiktok') opciones = `<label>Cómo publicar<select data-cb="tiktok" data-k="modo">${opcionesSel([['borrador', 'Borrador en TikTok'], ['directo', 'Publicar directo (app auditada)']], cu.modo || 'borrador')}</select></label>`;
+    const avatar = p.hay_logo ? `<img src="${urlLogo(p)}" alt="">` : `<span class="ico ${r}">${LETRA[r]}</span>`;
+    const caja = k.ok ? `<div class="cuenta-box">${avatar}<div><b>${esc(k.cuenta || p.nombre)}</b><span class="activa">Activa</span></div>
+        <div class="cuenta-acciones">${opciones}<button class="enlace" data-desconectar="${b}">Desconectar</button></div></div>`
+      : (r === 'instagram' && (p.conectadas.facebook || {}).ok ? '<p class="sub">La página de Facebook conectada no tiene un Instagram profesional vinculado.</p>' : '');
+    return `<div class="tarjeta red-con" data-red="${r}">
+      <div class="cab-red"><span class="ico ${r}">${LETRA[r]}</span><b>${RED[r]}</b>
+        <button class="conectar" data-conectar="${r}">+ ${k.ok ? 'Volver a conectar' : 'Conectar'}</button></div>
+      ${caja}
+      <div class="app-datos" data-app="${r}" style="display:none">
+        <p class="sub">Es la primera vez: ${RED[r]} pide los datos de una app de desarrollador (se cargan una sola vez). En <b>${t.portal}</b>: ${t.pasos}</p>
+        ${t.oauth ? `<p>Dirección de vuelta: <span class="vuelta">${esc(estado.base)}/oauth/vuelta/${b}</span></p>` : ''}
+        ${camposApp(t, cu, 'data-app-b')}
+        <button class="principal chico" data-guardar-conectar="${r}">Guardar y conectar</button></div>
+    </div>`;
   }).join('');
 }
 
@@ -481,14 +481,28 @@ $('#perfil-editor').addEventListener('click', async (e) => {
   const p = perfilPorId(perfilEdit);
   if (!p) return;
   try {
-    if (id === 'pe-conectar-todas') {
-      await guardarYa();
-      const cola = CUENTAS.filter((t) => appCargada(p, t.b) && !t.redes.every((r) => (p.conectadas[r] || {}).ok)).map((t) => t.b);
-      if (!cola.length) {
-        toast(CUENTAS.some((t) => !appCargada(p, t.b)) ? 'Las redes con app ya están conectadas. Las que faltan necesitan su app en Ajustes.' : 'Ya están todas conectadas.');
-        return;
-      }
-      window.open(`${BASE}/oauth/inicio/${cola[0]}?perfil=${p.id}` + (cola.length > 1 ? `&cola=${cola.slice(1).join(',')}` : ''), '_blank');
+    const con = e.target.closest('[data-conectar]');
+    if (con) {
+      const r = con.dataset.conectar, b = BLOQUE_DE[r];
+      if (appCargada(p, b)) { window.open(urlConectar(p, b), '_blank'); return; }
+      const panel = document.querySelector(`[data-app="${r}"]`);
+      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+      return;
+    }
+    const gc = e.target.closest('[data-guardar-conectar]');
+    if (gc) {
+      const r = gc.dataset.guardarConectar, b = BLOQUE_DE[r], campos = {};
+      document.querySelectorAll(`[data-app="${r}"] [data-app-b]`).forEach((i) => { if (i.value.trim()) campos[i.dataset.k] = i.value.trim(); });
+      const faltan = CUENTAS.find((t) => t.b === b).campos.filter(([k]) => !campos[k] && !(p.cuentas[b] || {})[k]);
+      if (faltan.length) { toast('Faltan: ' + faltan.map(([, n]) => n).join(', ')); return; }
+      const w = window.open('about:blank', '_blank'); // se abre ya, con el clic, para que el navegador no la bloquee
+      try {
+        await api(`/api/perfil/${p.id}`, { cuentas: { [b]: campos } });
+        await cargar();
+        if (w) w.location = urlConectar(p, b);
+        refrescarCuentas();
+      } catch (err) { if (w) w.close(); throw err; }
+      return;
     }
     if (id === 'pe-duplicar') {
       await guardarYa();
@@ -525,9 +539,7 @@ function refrescarCuentas() {
   if (!p || !$('#pe-cuentas')) return;
   // conservar el campo donde se está escribiendo y qué datos de app estaban abiertos
   const a = document.activeElement, foco = a?.dataset?.cb ? `[data-cb="${a.dataset.cb}"][data-k="${a.dataset.k}"]` : '';
-  const abiertos = $$('#pe-cuentas [data-tarjeta]').filter((t) => t.querySelector('details')?.open).map((t) => t.dataset.tarjeta);
   $('#pe-cuentas').innerHTML = dibujarCuentasHtml(p);
-  abiertos.forEach((b) => { const d = document.querySelector(`#pe-cuentas [data-tarjeta="${b}"] details`); if (d) d.open = true; });
   if (foco) document.querySelector('#pe-cuentas ' + foco)?.focus();
 }
 // al volver de la pestaña de conexión (OAuth), actualizar el estado de las cuentas
@@ -535,30 +547,8 @@ window.addEventListener('focus', async () => { if (location.hash === '#perfiles'
 
 // ====================== AJUSTES ======================
 function dibujarAjustes() {
-  const a = document.activeElement, foco = a?.dataset?.ab ? `[data-ab="${a.dataset.ab}"][data-k="${a.dataset.k}"]` : '';
-  const abiertos = $$('#apps details[open]').map((d) => d.dataset.b);
-  $('#apps').innerHTML = CUENTAS.map((t) => {
-    const ok = appComun(t.b);
-    return `<div class="tarjeta conexion"><h2><span class="ico ${t.redes[0]}">${LETRA[t.redes[0]]}</span>${t.titulo}
-        ${ok ? '<span class="ok chico-estado">app lista</span>' : '<span class="no chico-estado">sin app</span>'}</h2>
-      <details data-b="${t.b}" ${!ok || abiertos.includes(t.b) ? 'open' : ''}><summary>Datos de la app</summary>
-        <p class="sub">En <b>${t.portal}</b>: ${t.pasos}</p>
-        ${t.oauth ? `<p>Dirección de vuelta: <span class="vuelta">${esc(estado.base)}/oauth/vuelta/${t.b}</span></p>` : ''}
-        ${camposApp(t, estado.config.apps[t.b] || {}, 'data-ab')}</details></div>`;
-  }).join('');
-  if (foco) document.querySelector('#apps ' + foco)?.focus();
   $('#cookies-estado').textContent = estado.config.hay_cookies ? 'Hay cookies cargadas.' : 'No hay cookies cargadas.';
 }
-// las apps también se guardan solas, al salir de cada campo
-$('#apps').addEventListener('change', async (e) => {
-  const el = e.target;
-  if (!el.dataset.ab || (el.type === 'password' && !el.value.trim())) return;
-  try {
-    await api('/api/apps', { [el.dataset.ab]: { [el.dataset.k]: el.value } });
-    toast('Guardado.');
-    await cargar(); dibujarAjustes();
-  } catch (err) { toast(err.message); }
-});
 
 $('#cookies-archivo').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
