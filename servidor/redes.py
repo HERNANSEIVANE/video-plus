@@ -50,7 +50,9 @@ def url_autorizacion(red, cfg, redirect, state, verificador=''):
     if red == 'tiktok':
         return 'https://www.tiktok.com/v2/auth/authorize/?' + q({
             'client_key': cfg['client_key'], 'redirect_uri': redirect, 'state': state, 'response_type': 'code',
-            'scope': 'user.info.basic,video.upload,video.publish'})
+            'scope': 'user.info.basic,video.upload,video.publish',
+            # TikTok pide PKCE; su documentación usa el SHA256 en hexadecimal (no base64url)
+            'code_challenge': hashlib.sha256(verificador.encode()).hexdigest(), 'code_challenge_method': 'S256'})
     if red == 'linkedin':
         return 'https://www.linkedin.com/oauth/v2/authorization?' + q({
             'client_id': cfg['client_id'], 'redirect_uri': redirect, 'state': state, 'response_type': 'code',
@@ -108,7 +110,8 @@ def canjear_codigo(red, cfg, redirect, code, verificador=''):
     if red == 'tiktok':
         r = _ok(requests.post('https://open.tiktokapis.com/v2/oauth/token/', data={
             'client_key': cfg['client_key'], 'client_secret': cfg['client_secret'], 'code': code,
-            'grant_type': 'authorization_code', 'redirect_uri': redirect}, timeout=T), 'TikTok').json()
+            'grant_type': 'authorization_code', 'redirect_uri': redirect, 'code_verifier': verificador},
+            timeout=T), 'TikTok').json()
         if 'access_token' not in r:
             raise RuntimeError('TikTok: ' + json.dumps(r, ensure_ascii=False)[:400])
         _guardar_tiktok(cfg, r)
