@@ -2,8 +2,9 @@
 # Escucha solo en 127.0.0.1:8780. Desde afuera se entra por el túnel de Cloudflare con Cloudflare Access.
 #
 # Perfiles: cada perfil (ej. una marca o un cliente) tiene su logo, sus hashtags, sus valores por red (si va marcada
-# y en qué formato sale) y SUS apps y cuentas conectadas en cada red, sin mezclarse.
-import json, os, queue, re, secrets, shutil, sys, threading, time, traceback, urllib.parse
+# y en qué formato sale) y SUS cuentas conectadas en cada red, sin mezclarse. La app de desarrollador de cada red se
+# configura una sola vez (Ajustes) y sirve para todos; un perfil puede usar otra app propia (opcional).
+import hashlib, html, json, os, queue, re, secrets, shutil, sys, threading, time, traceback, urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -30,14 +31,15 @@ NOMBRE_RED = {'instagram': 'Instagram', 'facebook': 'Facebook', 'youtube': 'YouT
 # campos secretos que nunca se mandan al navegador
 SECRETOS = {'client_secret', 'app_secret', 'consumer_secret', 'access_secret', 'access_token', 'refresh_token',
             'user_token', 'token'}
-# datos de cada red que se cargan desde la pantalla, por perfil: la app propia del perfil + opciones de la cuenta
+# datos de cada red que se cargan desde la pantalla, por perfil: app propia opcional + opciones de la cuenta
 OPCIONES_CUENTA = {
     'youtube': redes.CLAVES_APP['youtube'] + ('privacidad',),
     'meta': redes.CLAVES_APP['meta'] + ('pagina_elegida',),
     'tiktok': redes.CLAVES_APP['tiktok'] + ('modo', 'privacidad'),
     'linkedin': redes.CLAVES_APP['linkedin'],
-    'x': redes.CLAVES_APP['x'] + ('access_token', 'access_secret'),
+    'x': redes.CLAVES_APP['x'],
 }
+SECRETO_LOCAL = secrets.token_hex(16)  # para derivar el verificador PKCE de X a partir del state
 LOGO_DEF = {'posicion': 'arriba_der', 'tam': 18, 'opacidad': 90}
 FORMATO_DEF = 'vertical_difuminado'
 
@@ -97,15 +99,13 @@ def cfg():
                 os.replace(viejo, os.path.join(LOGOS, p['id'] + '.png'))
             c['perfiles'] = c.get('perfiles') or [p]
             cambio = True
-        apps = c.pop('apps', None) or {}  # versión 1.1: apps comunes -> se copian a la cuenta de cada perfil
-        if any(apps.values()):
-            cambio = True
+        c.setdefault('apps', {})
+        for b in BLOQUES:
+            c['apps'].setdefault(b, {})
         for p in c['perfiles']:
             p.setdefault('cuentas', {})
             for b in BLOQUES:
                 p['cuentas'].setdefault(b, {})
-                for k, v in (apps.get(b) or {}).items():
-                    p['cuentas'][b].setdefault(k, v)
             if 'por_red' not in p:  # versión 1.1: un formato y una lista de redes -> valores por red
                 p['por_red'] = por_red_def(p.pop('formato', FORMATO_DEF), p.pop('redes_marcadas', None))
                 cambio = True
@@ -128,13 +128,23 @@ def perfil(c, pid):
     return None
 
 
+def app_propia(p, b):
+    cu = p['cuentas'].get(b, {})
+    return all(cu.get(k) for k in redes.CLAVES_APP[b])
+
+
 def bloque(c, p, b):
-    """Datos de la red para ese perfil: su app y su cuenta conectada (copia para trabajar)."""
-    return json.loads(json.dumps(p['cuentas'].get(b, {})))
+    """Datos de la red para ese perfil: la app (común, o la propia del perfil si la tiene) + su cuenta conectada."""
+    cu = json.loads(json.dumps(p['cuentas'].get(b, {})))
+    if app_propia(p, b):
+        return cu
+    return {**cu, **{k: v for k, v in c['apps'].get(b, {}).items() if k in redes.CLAVES_APP[b]}}
 
 
 def guardar_bloque(c, p, b, datos):
-    p['cuentas'][b] = datos
+    """Guarda en el perfil tokens y cuenta; la app común no se copia al perfil."""
+    propia = app_propia(p, b)
+    p['cuentas'][b] = {k: v for k, v in datos.items() if propia or k not in redes.CLAVES_APP[b]}
 
 
 def formatos_de(t):
@@ -334,11 +344,14 @@ def _sin_secretos(d):
 
 
 def vista_cfg(c):
-    out = {'hay_cookies': os.path.exists(COOKIES), 'perfiles': []}
+    out = {'hay_cookies': os.path.exists(COOKIES), 'apps': {b: _sin_secretos(c['apps'][b]) for b in BLOQUES},
+           'perfiles': []}
     for p in c['perfiles']:
         out['perfiles'].append({
             'id': p['id'], 'nombre': p['nombre'], 'logo': p['logo'], 'hay_logo': os.path.exists(logo_de(p['id'])),
             'hashtags': p.get('hashtags', ''), 'por_red': p['por_red'],
+            'app_propia': {b: app_propia(p, b) for b in BLOQUES},
+            'hay_app': {b: all(bloque(c, p, b).get(k) for k in redes.CLAVES_APP[b]) for b in BLOQUES},
             'cuentas': {b: _sin_secretos(p['cuentas'][b]) for b in BLOQUES},
             'conectadas': {r: {'ok': redes.conectada(r, bloque(c, p, redes.CFG_DE[r])),
                                'cuenta': redes.nombre_cuenta(r, bloque(c, p, redes.CFG_DE[r]))} for r in REDES},
@@ -459,10 +472,10 @@ class H(BaseHTTPRequestHandler):
                 if f not in fs.values():
                     f = next(iter(fs.values()), FORMATO_DEF)
                 return self.video(archivo_final(t, f))
-            m = re.fullmatch(r'/oauth/inicio/(youtube|meta|tiktok|linkedin)', ruta)
+            m = re.fullmatch(r'/oauth/inicio/(youtube|meta|tiktok|linkedin|x)', ruta)
             if m:
-                return self.oauth_inicio(m.group(1), (q.get('perfil') or [''])[0])
-            m = re.fullmatch(r'/oauth/vuelta/(youtube|meta|tiktok|linkedin)', ruta)
+                return self.oauth_inicio(m.group(1), (q.get('perfil') or [''])[0], (q.get('cola') or [''])[0])
+            m = re.fullmatch(r'/oauth/vuelta/(youtube|meta|tiktok|linkedin|x)', ruta)
             if m:
                 return self.oauth_vuelta(m.group(1), q)
             return self.json(404, {'error': 'no existe'})
@@ -504,50 +517,79 @@ class H(BaseHTTPRequestHandler):
             except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
                 pass
 
-    def oauth_inicio(self, b, pid):
+    NOMBRE_BLOQUE = {'youtube': 'YouTube', 'meta': 'Facebook e Instagram', 'tiktok': 'TikTok', 'linkedin': 'LinkedIn', 'x': 'X'}
+
+    def pagina_conexion(self, cod, titulo, texto, siguiente=''):
+        """Página que se ve en la pestaña de conexión. Si hay otra red en la cola, sigue sola a los 2 segundos."""
+        sigue = ''
+        if siguiente:
+            sigue = (f'<meta http-equiv="refresh" content="2;url={siguiente}">'
+                     f'<p>Sigue con la próxima red… <a href="{siguiente}">seguir ahora</a></p>')
+        else:
+            sigue = '<p>Ya podés cerrar esta pestaña y volver a Video Plus.</p>'
+        return self.html(200 if siguiente else cod, f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Video Plus</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:520px;margin:80px auto;padding:0 20px;color:#1d2433}}
+h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{texto}{sigue}</body></html>""")
+
+    def url_siguiente(self, pid, cola):
+        cola = [x for x in cola.split(',') if x in BLOQUES]
+        if not cola:
+            return ''
+        resto = ','.join(cola[1:])
+        return f'/oauth/inicio/{cola[0]}?perfil={pid}' + (f'&cola={resto}' if resto else '')
+
+    def oauth_inicio(self, b, pid, cola=''):
         c = cfg()
         p = perfil(c, pid)
         if not p:
-            return self.html(400, '<p>Elegí un perfil antes de conectar.</p>')
+            return self.pagina_conexion(400, 'Falta el perfil', '<p>Elegí un perfil antes de conectar.</p>')
         app = bloque(c, p, b)
         if not all(app.get(k) for k in redes.CLAVES_APP[b]):
-            return self.html(400, f'<p>Primero cargá los datos de la app de esta red en el perfil {p["nombre"]}.</p>')
+            return self.pagina_conexion(400, f'{self.NOMBRE_BLOQUE[b]}: falta la app',
+                                        f'<p>Falta configurar la app de {self.NOMBRE_BLOQUE[b]} en Ajustes (se hace una sola vez).</p>',
+                                        self.url_siguiente(pid, cola))
         redirect = self.base_publica() + '/oauth/vuelta/' + b
         state = secrets.token_urlsafe(24)
+        verificador = hashlib.sha256((state + SECRETO_LOCAL).encode()).hexdigest()
         with candado:
             ahora = time.time()
             for k in [k for k, v in oauth_pendientes.items() if v[2] < ahora]:
                 oauth_pendientes.pop(k, None)
-            oauth_pendientes[state] = (b, redirect, ahora + 900, p['id'])
-        return self.redirigir(redes.url_autorizacion(b, app, redirect, state))
+            oauth_pendientes[state] = (b, redirect, ahora + 900, p['id'], cola)
+        return self.redirigir(redes.url_autorizacion(b, app, redirect, state, verificador))
 
     def oauth_vuelta(self, b, q):
         state = (q.get('state') or [''])[0]
         with candado:
             pend = oauth_pendientes.pop(state, None)
-        cerrar = '<p>Ya podés cerrar esta pestaña y volver a Video Plus.</p>'
         if not pend or pend[0] != b:
-            return self.html(400, '<p>El pedido de conexión venció o no es válido. Probá de nuevo.</p>')
+            return self.pagina_conexion(400, 'La conexión venció', '<p>El pedido de conexión venció o no es válido. Probá de nuevo.</p>')
+        nombre = self.NOMBRE_BLOQUE[b]
+        siguiente = self.url_siguiente(pend[3], pend[4])
         if 'error' in q or 'code' not in q:
-            msg = (q.get('error_description') or q.get('error') or ['cancelado'])[0]
-            return self.html(400, f'<p>No se conectó: {msg}</p>')
+            msg = html.escape((q.get('error_description') or q.get('error') or ['cancelado'])[0])
+            return self.pagina_conexion(400, f'{nombre}: no se conectó', f'<p>{msg}</p>', siguiente)
         c = cfg()
         p = perfil(c, pend[3])
         if not p:
-            return self.html(400, '<p>El perfil ya no existe.</p>')
+            return self.pagina_conexion(400, 'El perfil ya no existe', '')
         datos = bloque(c, p, b)
         try:
-            redes.canjear_codigo(b, datos, pend[1], q['code'][0])
+            redes.canjear_codigo(b, datos, pend[1], q['code'][0],
+                                 hashlib.sha256((state + SECRETO_LOCAL).encode()).hexdigest())
         except Exception as e:
             log('oauth', b, traceback.format_exc())
-            return self.html(500, f'<p>Error al conectar: {e}</p>')
+            return self.pagina_conexion(500, f'{nombre}: error al conectar', f'<p>{html.escape(str(e))}</p>', siguiente)
         with candado:
             c = cfg()
             p = perfil(c, pend[3])
             guardar_bloque(c, p, b, datos)
             guardar_cfg(c)
+            cuentas = ', '.join(filter(None, (redes.nombre_cuenta(r, bloque(c, p, b)) for r in REDES if redes.CFG_DE[r] == b)))
         log('oauth', b, 'conectado en perfil', p['nombre'], 'por', self.usuario())
-        return self.html(200, f'<p><b>Conectado</b> en el perfil {p["nombre"]}.</p>{cerrar}')
+        return self.pagina_conexion(200, f'{nombre} conectado ✓',
+                                    f'<p>Perfil <b>{html.escape(p["nombre"])}</b>' + (f': {html.escape(cuentas)}' if cuentas else '') + '.</p>',
+                                    siguiente)
 
     # ---------- POST ----------
     def do_POST(self):
@@ -569,6 +611,8 @@ class H(BaseHTTPRequestHandler):
             m = re.fullmatch(r'/api/trabajo/(\w+)/(aprobar|reintentar|borrar|texto)', ruta)
             if m:
                 return self.accion(m.group(1), m.group(2))
+            if ruta == '/api/apps':
+                return self.apps_guardar(self.cuerpo_json())
             if ruta == '/api/perfil':
                 return self.perfil_crear(self.cuerpo_json())
             m = re.fullmatch(r'/api/perfil/([0-9a-f]{8})(?:/(borrar|logo|logo/quitar|desconectar/(youtube|meta|tiktok|linkedin|x)))?', ruta)
@@ -662,6 +706,22 @@ class H(BaseHTTPRequestHandler):
                     pass
             return self.json(200, {'ok': True})
 
+    def apps_guardar(self, d):
+        with candado:
+            c = cfg()
+            for b, campos in d.items():
+                if b not in BLOQUES or not isinstance(campos, dict):
+                    continue
+                for k, v in campos.items():
+                    if k not in redes.CLAVES_APP[b] or not isinstance(v, str):
+                        continue
+                    v = v.strip()
+                    if v == '' and k in SECRETOS:
+                        continue  # vacío = no cambiar el secreto guardado
+                    c['apps'][b][k] = v
+            guardar_cfg(c)
+        return self.json(200, {'ok': True})
+
     def perfil_crear(self, d):
         nombre = (d.get('nombre') or '').strip()[:60]
         if not nombre:
@@ -709,7 +769,6 @@ class H(BaseHTTPRequestHandler):
                         p['por_red'][r]['marcada'] = bool(v['marcada'])
                     if v.get('formato') in proceso.FORMATOS:
                         p['por_red'][r]['formato'] = v['formato']
-                x_cambio = False
                 for bl, campos in (d.get('cuentas') or {}).items():
                     if bl not in BLOQUES or not isinstance(campos, dict):
                         continue
@@ -720,17 +779,7 @@ class H(BaseHTTPRequestHandler):
                         if v == '' and k in SECRETOS:
                             continue
                         p['cuentas'][bl][k] = v
-                        x_cambio = x_cambio or bl == 'x'
                 guardar_cfg(c)
-                if x_cambio:  # verificar las claves de X de este perfil
-                    datos = bloque(c, p, 'x')
-                    if redes.conectada('x', datos):
-                        try:
-                            redes.verificar_x(datos)
-                            guardar_bloque(c, p, 'x', datos)
-                            guardar_cfg(c)
-                        except Exception as e:
-                            return self.json(400, {'error': 'Se guardaron las claves de X, pero X no las aceptó: ' + str(e)[:300]})
                 return self.json(200, {'ok': True})
             if que == 'borrar':
                 if len(c['perfiles']) == 1:
@@ -757,7 +806,7 @@ class H(BaseHTTPRequestHandler):
             if que.startswith('desconectar/'):
                 cu = p['cuentas'][b]
                 for k in ('access_token', 'refresh_token', 'user_token', 'paginas', 'cuenta', 'autor', 'expira',
-                          'access_secret', 'pagina_elegida'):
+                          'access_secret', 'consumer_key', 'consumer_secret', 'pagina_elegida'):
                     cu.pop(k, None)
                 guardar_cfg(c)
                 return self.json(200, {'ok': True})

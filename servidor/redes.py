@@ -26,8 +26,17 @@ def _ok(r, red):
 
 # ======================= OAuth: URL de autorización y canje del código =======================
 
-def url_autorizacion(red, cfg, redirect, state):
+def _desafio(verificador):
+    return base64.urlsafe_b64encode(hashlib.sha256(verificador.encode()).digest()).decode().rstrip('=')
+
+
+def url_autorizacion(red, cfg, redirect, state, verificador=''):
     q = urllib.parse.urlencode
+    if red == 'x':  # OAuth 2.0 con PKCE: la cuenta se conecta con un botón, sin pegar claves
+        return 'https://x.com/i/oauth2/authorize?' + q({
+            'response_type': 'code', 'client_id': cfg['client_id'], 'redirect_uri': redirect, 'state': state,
+            'scope': 'tweet.read tweet.write users.read media.write offline.access',
+            'code_challenge': _desafio(verificador), 'code_challenge_method': 'S256'})
     if red == 'youtube':
         return 'https://accounts.google.com/o/oauth2/v2/auth?' + q({
             'client_id': cfg['client_id'], 'redirect_uri': redirect, 'response_type': 'code',
@@ -49,8 +58,19 @@ def url_autorizacion(red, cfg, redirect, state):
     raise ValueError('red sin OAuth: ' + red)
 
 
-def canjear_codigo(red, cfg, redirect, code):
+def canjear_codigo(red, cfg, redirect, code, verificador=''):
     """Canjea el código por tokens y completa cfg con lo necesario para publicar."""
+    if red == 'x':
+        r = _ok(requests.post('https://api.x.com/2/oauth2/token', data={
+            'grant_type': 'authorization_code', 'code': code, 'redirect_uri': redirect, 'code_verifier': verificador,
+            'client_id': cfg['client_id']}, auth=(cfg['client_id'], cfg['client_secret']), timeout=T), 'X').json()
+        for k in ('consumer_key', 'consumer_secret', 'access_secret'):  # claves viejas (OAuth 1.0a): ya no hacen falta
+            cfg.pop(k, None)
+        _guardar_x(cfg, r)
+        u = _ok(requests.get('https://api.x.com/2/users/me', headers={'Authorization': 'Bearer ' + cfg['access_token']},
+                             timeout=T), 'X').json()
+        cfg['cuenta'] = '@' + u['data']['username']
+        return
     if red == 'youtube':
         r = _ok(requests.post('https://oauth2.googleapis.com/token', data={
             'code': code, 'client_id': cfg['client_id'], 'client_secret': cfg['client_secret'],
@@ -301,7 +321,27 @@ def publicar_linkedin(cfg, ruta, titulo, texto, extra):
     return {'url': ('https://www.linkedin.com/feed/update/' + urn) if urn else '', 'nota': ''}
 
 
-# ======================= X (OAuth 1.0a con las 4 claves de la app) =======================
+# ======================= X =======================
+# Conexión nueva: OAuth 2.0 (botón Conectar). Si hay claves viejas de OAuth 1.0a, se siguen usando.
+
+def _guardar_x(cfg, r):
+    cfg['access_token'] = r['access_token']
+    cfg['refresh_token'] = r.get('refresh_token', cfg.get('refresh_token', ''))
+    cfg['expira'] = time.time() + r.get('expires_in', 7200) - 60
+
+
+def _auth_x(cfg, metodo, url, params=None):
+    if cfg.get('access_secret'):  # OAuth 1.0a (versiones anteriores)
+        return _firma_x(cfg, metodo, url, params)
+    if not (cfg.get('expira', 0) > time.time()):
+        r = requests.post('https://api.x.com/2/oauth2/token', data={
+            'grant_type': 'refresh_token', 'refresh_token': cfg.get('refresh_token', ''), 'client_id': cfg['client_id']},
+            auth=(cfg['client_id'], cfg['client_secret']), timeout=T)
+        if r.status_code >= 300:
+            raise RuntimeError('X: hay que volver a conectar la cuenta (' + r.text[:200] + ')')
+        _guardar_x(cfg, r.json())
+    return 'Bearer ' + cfg['access_token']
+
 
 def _firma_x(cfg, metodo, url, params=None):
     oauth = {'oauth_consumer_key': cfg['consumer_key'], 'oauth_nonce': secrets.token_hex(16),
@@ -318,7 +358,7 @@ def _firma_x(cfg, metodo, url, params=None):
 
 def verificar_x(cfg):
     url = 'https://api.x.com/2/users/me'
-    r = _ok(requests.get(url, headers={'Authorization': _firma_x(cfg, 'GET', url)}, timeout=T), 'X').json()
+    r = _ok(requests.get(url, headers={'Authorization': _auth_x(cfg, 'GET', url)}, timeout=T), 'X').json()
     cfg['cuenta'] = '@' + r['data']['username']
 
 
@@ -326,7 +366,7 @@ def publicar_x(cfg, ruta, titulo, texto, extra):
     tam = os.path.getsize(ruta)
     url = 'https://api.x.com/2/media/upload/initialize'
     r = _ok(requests.post(url, json={'media_type': 'video/mp4', 'total_bytes': tam, 'media_category': 'tweet_video'},
-                          headers={'Authorization': _firma_x(cfg, 'POST', url)}, timeout=T), 'X').json()
+                          headers={'Authorization': _auth_x(cfg, 'POST', url)}, timeout=T), 'X').json()
     mid = r['data']['id']
     trozo = 4 * 1024 * 1024
     with open(ruta, 'rb') as f:
@@ -337,22 +377,22 @@ def publicar_x(cfg, ruta, titulo, texto, extra):
                 break
             url = f'https://api.x.com/2/media/upload/{mid}/append'
             _ok(requests.post(url, data={'segment_index': str(i)}, files={'media': ('video.mp4', datos, 'video/mp4')},
-                              headers={'Authorization': _firma_x(cfg, 'POST', url)}, timeout=600), 'X')
+                              headers={'Authorization': _auth_x(cfg, 'POST', url)}, timeout=600), 'X')
             i += 1
     url = f'https://api.x.com/2/media/upload/{mid}/finalize'
-    r = _ok(requests.post(url, headers={'Authorization': _firma_x(cfg, 'POST', url)}, timeout=T), 'X').json()
+    r = _ok(requests.post(url, headers={'Authorization': _auth_x(cfg, 'POST', url)}, timeout=T), 'X').json()
     proc = (r.get('data') or {}).get('processing_info')
     while proc and proc.get('state') in ('pending', 'in_progress'):
         time.sleep(max(2, proc.get('check_after_secs', 5)))
         url = 'https://api.x.com/2/media/upload'
         q = {'command': 'STATUS', 'media_id': mid}
-        s = _ok(requests.get(url, params=q, headers={'Authorization': _firma_x(cfg, 'GET', url, q)}, timeout=T), 'X').json()
+        s = _ok(requests.get(url, params=q, headers={'Authorization': _auth_x(cfg, 'GET', url, q)}, timeout=T), 'X').json()
         proc = (s.get('data') or {}).get('processing_info')
     if proc and proc.get('state') == 'failed':
         raise RuntimeError('X no pudo procesar el video: ' + json.dumps(proc.get('error', {}), ensure_ascii=False))
     url = 'https://api.x.com/2/tweets'
     t = _ok(requests.post(url, json={'text': (texto or titulo)[:280], 'media': {'media_ids': [mid]}},
-                          headers={'Authorization': _firma_x(cfg, 'POST', url)}, timeout=T), 'X').json()
+                          headers={'Authorization': _auth_x(cfg, 'POST', url)}, timeout=T), 'X').json()
     return {'url': f'https://x.com/i/status/{t["data"]["id"]}', 'nota': ''}
 
 
@@ -367,11 +407,12 @@ TOPE = {'x': 140, 'instagram': 900, 'tiktok': 600, 'linkedin': 900, 'facebook': 
 TOPE_TEXTO = {'x': 280, 'instagram': 2200, 'tiktok': 2200, 'linkedin': 3000, 'facebook': 60000, 'youtube': 4900}
 
 
-# Datos de la app de desarrollador de cada bloque: son comunes a todos los perfiles.
+# Datos de la app de desarrollador de cada bloque. Una sola app por red sirve para todos los perfiles y canales:
+# la cuenta se elige al iniciar sesión. Un perfil puede tener otra app propia (opcional).
 # El resto (tokens, cuenta, página elegida, opciones) es de cada perfil.
 CLAVES_APP = {'youtube': ('client_id', 'client_secret'), 'meta': ('app_id', 'app_secret'),
               'tiktok': ('client_key', 'client_secret'), 'linkedin': ('client_id', 'client_secret'),
-              'x': ('consumer_key', 'consumer_secret')}
+              'x': ('client_id', 'client_secret')}
 
 
 def conectada(red, c):
@@ -391,7 +432,9 @@ def conectada(red, c):
     if red == 'linkedin':
         return bool(c.get('access_token') and c.get('autor'))
     if red == 'x':
-        return all(c.get(k) for k in ('consumer_key', 'consumer_secret', 'access_token', 'access_secret'))
+        if c.get('access_secret'):  # claves viejas de OAuth 1.0a
+            return all(c.get(k) for k in ('consumer_key', 'consumer_secret', 'access_token'))
+        return bool(c.get('refresh_token'))
     return False
 
 

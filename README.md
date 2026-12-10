@@ -18,7 +18,7 @@ La extensión es la pantalla. El trabajo (bajar, adaptar y publicar) lo hace el 
 - **Nuevo**: elegí el perfil, pegá el enlace o subí el archivo. El logo, los hashtags, las redes marcadas y el formato de cada red vienen del perfil, y podés cambiarlos para ese video. Cada red recibe su propia versión del video. Tildá que tenés derechos sobre el video y tocá "Pasar video".
 - **Publicaciones**: muestra el estado de cada video y de cada red, con el link a lo publicado. Si tildaste "Revisar antes de publicar", ahí ves el video adaptado, corregís el texto y lo aprobás.
 - **Perfiles**: ver la sección siguiente.
-- **Ajustes**: la dirección del servidor y las cookies para descargar.
+- **Ajustes**: la dirección del servidor, las apps de cada red (una sola vez) y las cookies para descargar.
 
 ## Perfiles
 
@@ -28,11 +28,13 @@ Cada perfil (por ejemplo, una marca o un cliente) tiene lo suyo, sin mezclarse c
 - Sus hashtags y, red por red, si se marca de entrada y en qué formato sale.
 - **Sus propias cuentas en cada red**. El YouTube, la página de Facebook, el Instagram, el TikTok, el LinkedIn y el X de un perfil no los usa otro.
 
-- **Su propia app de desarrollador en cada red**, porque cada perfil entra a canales distintos. En la tarjeta de cada red se cargan los datos de la app, se toca "Conectar" y se entra con la cuenta de ese perfil.
+- **Sus propias cuentas en cada red**, que se conectan con un botón: "Conectar" en cada red, o "Conectar todas las redes", que va red por red sola en una pestaña. Al entrar se elige la cuenta o el canal de ese perfil.
+
+Las apps de desarrollador de cada red se configuran una sola vez, en Ajustes, y sirven para todos los perfiles y canales. Si hiciera falta, un perfil puede usar otra app propia (opcional, en la tarjeta de la red).
 
 Los cambios se guardan solos, sin botón.
 
-"Duplicar" copia el logo, los hashtags y los valores por red, pero no las apps ni las cuentas: esas se cargan aparte. Cada publicación guarda en qué perfil se hizo, y en Publicaciones se puede filtrar por perfil.
+"Duplicar" copia el logo, los hashtags y los valores por red, pero no las cuentas: esas se conectan aparte. Cada publicación guarda en qué perfil se hizo, y en Publicaciones se puede filtrar por perfil.
 
 ## Qué hace con el video
 
@@ -45,7 +47,7 @@ Los cambios se guardan solos, sin botón.
 
 ## Redes
 
-Cada red necesita una app propia creada en su portal de desarrolladores. Se carga en cada perfil: la tarjeta de cada red explica qué hay que crear y muestra la dirección de vuelta que hay que registrar.
+Cada red necesita una app propia creada en su portal de desarrolladores. Se carga una sola vez, en Ajustes: la tarjeta de cada red explica qué hay que crear y muestra la dirección de vuelta que hay que registrar. X también se conecta con un botón (OAuth 2.0).
 
 | Red | Cómo se conecta | Limitación |
 |---|---|---|
@@ -53,7 +55,7 @@ Cada red necesita una app propia creada en su portal de desarrolladores. Se carg
 | Facebook e Instagram | OAuth de Meta (developers.facebook.com) | El Instagram tiene que ser profesional y estar vinculado a la página. |
 | TikTok | OAuth (developers.tiktok.com) | Exige https, así que se conecta desde la dirección de Cloudflare. Sin auditoría, el video llega como borrador. |
 | LinkedIn | OAuth (linkedin.com/developers) | El permiso dura 60 días. |
-| X | Las 4 claves de la app (developer.x.com) | Cada publicación se paga con créditos. |
+| X | OAuth 2.0 (developer.x.com), con botón Conectar | Cada publicación se paga con créditos. |
 
 La dirección de vuelta se arma con la dirección desde la que se abrió la app. Si conectás desde `127.0.0.1`, registrá `http://127.0.0.1:8780/oauth/vuelta/<red>`. Si conectás desde Cloudflare, registrá `https://<subdominio>/oauth/vuelta/<red>`.
 
