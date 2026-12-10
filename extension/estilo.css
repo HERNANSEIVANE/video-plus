@@ -38,8 +38,11 @@ input[type=range] { width:100%; }
 .op input { margin-right:6px; }
 .op small { display:block; margin:3px 0 0 22px; }
 .op:has(input:checked) { border-color:var(--tinta); background:var(--suave); }
-.redes { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px,1fr)); gap:10px; margin-bottom:14px; }
-.red { border:1px solid var(--borde); border-radius:11px; padding:11px 13px; display:flex; gap:10px; align-items:center; cursor:pointer; margin:0; }
+.redes { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px,1fr)); gap:10px; margin-bottom:14px; }
+.red { border:1px solid var(--borde); border-radius:11px; padding:11px 13px; margin:0; }
+.red > label { display:flex; gap:10px; align-items:center; cursor:pointer; margin:0; font-weight:500; }
+.red > select { margin:9px 0 0; width:100%; font-size:13px; }
+.red.apagada select { display:none; }
 .red:has(input:checked) { border-color:var(--tinta); background:var(--suave); }
 .red.apagada { opacity:.5; cursor:not-allowed; }
 .red .cuenta { display:block; font-weight:400; color:var(--gris); font-size:13px; }
@@ -72,6 +75,15 @@ button.peligro { color:var(--rojo); border-color:#f0c4be; }
 .acciones button { padding:7px 14px; font-size:14px; }
 video { width:100%; max-width:340px; max-height:520px; border-radius:10px; background:#000; display:block; margin:10px 0; }
 .revision { display:grid; grid-template-columns:340px 1fr; gap:18px; }
+.revision .videos { display:flex; flex-direction:column; gap:10px; }
+.revision figure { margin:0; }
+.revision figcaption { font-size:13px; color:var(--gris); margin-top:3px; }
+table.por-red { width:100%; border-collapse:collapse; margin-top:6px; }
+table.por-red th { text-align:left; font-size:13px; color:var(--gris); font-weight:500; padding:4px 6px; }
+table.por-red td { padding:6px; border-top:1px solid var(--borde); }
+table.por-red select { margin:0; }
+.guardado { display:block; margin-top:8px; color:var(--gris); }
+.guardado.error { color:#c0392b; }
 .conexion .fila { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; }
 .conexion .vuelta { font-family:ui-monospace, Consolas, monospace; font-size:13px; background:var(--fondo); padding:6px 9px; border-radius:7px; user-select:all; }
 .conexion details { margin:10px 0; }

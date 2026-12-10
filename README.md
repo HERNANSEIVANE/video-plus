@@ -15,27 +15,29 @@ La extensión es la pantalla. El trabajo (bajar, adaptar y publicar) lo hace el 
 
 - **Ícono de la extensión**: si estás en una página de video (X, YouTube, Instagram, TikTok, Facebook, LinkedIn, Vimeo y otros), abre la pantalla con ese enlace ya cargado.
 - **Botón derecho**: "Pasar este video con Video Plus" sobre un enlace (por ejemplo, la fecha de un tuit), un video o la página.
-- **Nuevo**: elegí el perfil, pegá el enlace o subí el archivo. El formato, el logo, los hashtags y las redes vienen del perfil, y podés cambiarlos para ese video. Tildá que tenés derechos sobre el video y tocá "Pasar video".
+- **Nuevo**: elegí el perfil, pegá el enlace o subí el archivo. El logo, los hashtags, las redes marcadas y el formato de cada red vienen del perfil, y podés cambiarlos para ese video. Cada red recibe su propia versión del video. Tildá que tenés derechos sobre el video y tocá "Pasar video".
 - **Publicaciones**: muestra el estado de cada video y de cada red, con el link a lo publicado. Si tildaste "Revisar antes de publicar", ahí ves el video adaptado, corregís el texto y lo aprobás.
 - **Perfiles**: ver la sección siguiente.
-- **Ajustes**: la dirección del servidor, las apps de cada red y las cookies para descargar.
+- **Ajustes**: la dirección del servidor y las cookies para descargar.
 
 ## Perfiles
 
 Cada perfil (por ejemplo, una marca o un cliente) tiene lo suyo, sin mezclarse con los demás:
 
 - Su logo, con la ubicación, el tamaño y la opacidad.
-- Su formato por defecto, sus hashtags y las redes que se marcan de entrada.
+- Sus hashtags y, red por red, si se marca de entrada y en qué formato sale.
 - **Sus propias cuentas en cada red**. El YouTube, la página de Facebook, el Instagram, el TikTok, el LinkedIn y el X de un perfil no los usa otro.
 
-Las apps de desarrollador de cada red se cargan una sola vez, en Ajustes, y sirven para todos los perfiles. En cada perfil se toca "Conectar" y se entra con la cuenta de ese perfil.
+- **Su propia app de desarrollador en cada red**, porque cada perfil entra a canales distintos. En la tarjeta de cada red se cargan los datos de la app, se toca "Conectar" y se entra con la cuenta de ese perfil.
 
-"Duplicar" copia el logo, el formato y los hashtags, pero no las cuentas: esas se conectan aparte. Cada publicación guarda en qué perfil se hizo, y en Publicaciones se puede filtrar por perfil.
+Los cambios se guardan solos, sin botón.
+
+"Duplicar" copia el logo, los hashtags y los valores por red, pero no las apps ni las cuentas: esas se cargan aparte. Cada publicación guarda en qué perfil se hizo, y en Publicaciones se puede filtrar por perfil.
 
 ## Qué hace con el video
 
 - Lo baja con yt-dlp. Para videos que piden una sesión iniciada, se cargan cookies en Ajustes.
-- Lo vuelve a codificar con ffmpeg (el de imageio-ffmpeg) en uno de estos formatos: vertical 9:16 con fondo difuminado, vertical recortado, cuadrado, horizontal 16:9 o como viene.
+- Lo vuelve a codificar con ffmpeg (el de imageio-ffmpeg), una vez por cada formato distinto que se haya elegido para las redes: vertical 9:16 con fondo difuminado, vertical recortado, cuadrado, horizontal 16:9 o como viene.
 - Si se le pide, le recorta el tramo y le pone el logo del perfil.
 - Si el video supera el tope de una red, a esa red se sube solo el comienzo. X tiene un tope de 140 segundos, TikTok de 10 minutos e Instagram y LinkedIn de 15.
 - Recorta el texto al largo que acepta cada red. En X son 280 caracteres.
@@ -43,7 +45,7 @@ Las apps de desarrollador de cada red se cargan una sola vez, en Ajustes, y sirv
 
 ## Redes
 
-Cada red necesita una app propia creada en su portal de desarrolladores. En Ajustes, cada tarjeta explica qué hay que crear y muestra la dirección de vuelta que hay que registrar.
+Cada red necesita una app propia creada en su portal de desarrolladores. Se carga en cada perfil: la tarjeta de cada red explica qué hay que crear y muestra la dirección de vuelta que hay que registrar.
 
 | Red | Cómo se conecta | Limitación |
 |---|---|---|

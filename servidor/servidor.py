@@ -1,8 +1,8 @@
 # Video Plus: toma un video (enlace o archivo), lo adapta y lo publica en otras redes/cuentas.
 # Escucha solo en 127.0.0.1:8780. Desde afuera se entra por el túnel de Cloudflare con Cloudflare Access.
 #
-# Perfiles: cada perfil (ej. una marca o un cliente) tiene su logo, su formato, sus hashtags y SUS cuentas conectadas
-# en cada red, sin mezclarse. Las apps de desarrollador de cada red (client_id/secret) son comunes a todos.
+# Perfiles: cada perfil (ej. una marca o un cliente) tiene su logo, sus hashtags, sus valores por red (si va marcada
+# y en qué formato sale) y SUS apps y cuentas conectadas en cada red, sin mezclarse.
 import json, os, queue, re, secrets, shutil, sys, threading, time, traceback, urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,10 +30,21 @@ NOMBRE_RED = {'instagram': 'Instagram', 'facebook': 'Facebook', 'youtube': 'YouT
 # campos secretos que nunca se mandan al navegador
 SECRETOS = {'client_secret', 'app_secret', 'consumer_secret', 'access_secret', 'access_token', 'refresh_token',
             'user_token', 'token'}
-# opciones de cuenta que se pueden cambiar desde la pantalla (por perfil)
-OPCIONES_CUENTA = {'youtube': ('privacidad',), 'meta': ('pagina_elegida',), 'tiktok': ('modo', 'privacidad'),
-                   'linkedin': (), 'x': ('access_token', 'access_secret')}
+# datos de cada red que se cargan desde la pantalla, por perfil: la app propia del perfil + opciones de la cuenta
+OPCIONES_CUENTA = {
+    'youtube': redes.CLAVES_APP['youtube'] + ('privacidad',),
+    'meta': redes.CLAVES_APP['meta'] + ('pagina_elegida',),
+    'tiktok': redes.CLAVES_APP['tiktok'] + ('modo', 'privacidad'),
+    'linkedin': redes.CLAVES_APP['linkedin'],
+    'x': redes.CLAVES_APP['x'] + ('access_token', 'access_secret'),
+}
 LOGO_DEF = {'posicion': 'arriba_der', 'tam': 18, 'opacidad': 90}
+FORMATO_DEF = 'vertical_difuminado'
+
+
+def por_red_def(formato=FORMATO_DEF, marcadas=None):
+    """Valores por defecto de cada red: si va marcada al pasar un video y en qué formato sale."""
+    return {r: {'marcada': (r in marcadas) if marcadas else False, 'formato': formato} for r in REDES}
 
 candado = threading.RLock()
 cola = queue.Queue()
@@ -62,10 +73,10 @@ def _escribir(ruta, datos):
 # ============================== Configuración y perfiles ==============================
 
 def perfil_nuevo(nombre, base=None):
-    p = {'id': secrets.token_hex(4), 'nombre': nombre, 'logo': dict(LOGO_DEF), 'formato': 'vertical_difuminado',
-         'hashtags': '', 'redes_marcadas': [], 'cuentas': {b: {} for b in BLOQUES}}
-    if base:  # duplicar: copia la apariencia, no las cuentas conectadas
-        for k in ('logo', 'formato', 'hashtags', 'redes_marcadas'):
+    p = {'id': secrets.token_hex(4), 'nombre': nombre, 'logo': dict(LOGO_DEF), 'hashtags': '',
+         'por_red': por_red_def(), 'cuentas': {b: {} for b in BLOQUES}}
+    if base:  # duplicar: copia la apariencia y los valores por red, no las apps ni las cuentas
+        for k in ('logo', 'hashtags', 'por_red'):
             p[k] = json.loads(json.dumps(base.get(k)))
     return p
 
@@ -74,16 +85,11 @@ def cfg():
     with candado:
         c = _leer(CONFIG, {})
         cambio = False
-        c.setdefault('apps', {})
-        for b in BLOQUES:
-            c['apps'].setdefault(b, {})
         if 'redes' in c or 'perfiles' not in c:  # configuración vieja (sin perfiles) -> perfil "General"
             p = perfil_nuevo('General')
             for b, datos in (c.pop('redes', None) or {}).items():
-                if b not in BLOQUES:
-                    continue
-                for k, v in datos.items():
-                    (c['apps'][b] if k in redes.CLAVES_APP[b] else p['cuentas'][b])[k] = v
+                if b in BLOQUES:
+                    p['cuentas'][b].update(datos)
             if isinstance(c.get('logo'), dict):
                 p['logo'].update(c.pop('logo'))
             viejo = os.path.join(LOCAL, 'logo.png')
@@ -91,10 +97,20 @@ def cfg():
                 os.replace(viejo, os.path.join(LOGOS, p['id'] + '.png'))
             c['perfiles'] = c.get('perfiles') or [p]
             cambio = True
+        apps = c.pop('apps', None) or {}  # versión 1.1: apps comunes -> se copian a la cuenta de cada perfil
+        if any(apps.values()):
+            cambio = True
         for p in c['perfiles']:
             p.setdefault('cuentas', {})
             for b in BLOQUES:
                 p['cuentas'].setdefault(b, {})
+                for k, v in (apps.get(b) or {}).items():
+                    p['cuentas'][b].setdefault(k, v)
+            if 'por_red' not in p:  # versión 1.1: un formato y una lista de redes -> valores por red
+                p['por_red'] = por_red_def(p.pop('formato', FORMATO_DEF), p.pop('redes_marcadas', None))
+                cambio = True
+            for r in REDES:
+                p['por_red'].setdefault(r, {'marcada': False, 'formato': FORMATO_DEF})
         if cambio:
             _escribir(CONFIG, c)
         return c
@@ -113,12 +129,28 @@ def perfil(c, pid):
 
 
 def bloque(c, p, b):
-    """Datos de la red para ese perfil: app común + cuenta del perfil."""
-    return {**c['apps'].get(b, {}), **p['cuentas'].get(b, {})}
+    """Datos de la red para ese perfil: su app y su cuenta conectada (copia para trabajar)."""
+    return json.loads(json.dumps(p['cuentas'].get(b, {})))
 
 
 def guardar_bloque(c, p, b, datos):
-    p['cuentas'][b] = {k: v for k, v in datos.items() if k not in redes.CLAVES_APP[b]}
+    p['cuentas'][b] = datos
+
+
+def formatos_de(t):
+    """Formato de cada red de la publicación (las viejas tenían uno solo para todas)."""
+    o = t['opciones']
+    fs = o.get('formatos') or {}
+    return {r: fs.get(r) or o.get('formato') or FORMATO_DEF for r in t['redes']}
+
+
+def archivo_final(t, formato):
+    carpeta = os.path.join(TRABAJOS_DIR, t['id'])
+    ruta = os.path.join(carpeta, f'final_{formato}.mp4')
+    viejo = os.path.join(carpeta, 'final.mp4')  # publicaciones de antes de la versión 1.2
+    if not os.path.exists(ruta) and os.path.exists(viejo) and (t['opciones'].get('formato') or FORMATO_DEF) == formato:
+        return viejo
+    return ruta
 
 
 def logo_de(pid):
@@ -183,10 +215,10 @@ def procesar(tid):
         return
     carpeta = os.path.join(TRABAJOS_DIR, tid)
     os.makedirs(carpeta, exist_ok=True)
-    final = os.path.join(carpeta, 'final.mp4')
     o = t['opciones']
+    hacen_falta = sorted({f for f in formatos_de(t).values() if not os.path.exists(archivo_final(t, f))})
     try:
-        if not os.path.exists(final):
+        if hacen_falta:
             c = cfg()
             p = perfil(c, t.get('perfil', ''))
             if not p:
@@ -199,14 +231,18 @@ def procesar(tid):
                 ruta = os.path.join(SUBIDAS, t['archivo'])
                 if not os.path.exists(ruta):
                     raise RuntimeError('No encuentro el archivo subido.')
-            actualizar(tid, estado='editando', error='')
             lg = p['logo']
-            info = proceso.editar(ruta, final + '.tmp.mp4', o.get('formato', 'vertical_difuminado'),
-                                  float(o.get('inicio') or 0), float(o.get('fin') or 0),
-                                  logo_de(p['id']) if o.get('logo') else None, lg.get('posicion', 'arriba_der'),
-                                  int(lg.get('tam', 18)), int(lg.get('opacidad', 90)))
-            os.replace(final + '.tmp.mp4', final)
-            actualizar(tid, info=info)
+            infos = dict(buscar(tid).get('infos') or {})
+            for i, f in enumerate(hacen_falta, 1):
+                actualizar(tid, estado='editando', error='',
+                           paso=f'{proceso.FORMATOS[f]} ({i} de {len(hacen_falta)})' if len(hacen_falta) > 1 else '')
+                final = archivo_final(t, f)
+                infos[f] = proceso.editar(ruta, final + '.tmp.mp4', f,
+                                          float(o.get('inicio') or 0), float(o.get('fin') or 0),
+                                          logo_de(p['id']) if o.get('logo') else None, lg.get('posicion', 'arriba_der'),
+                                          int(lg.get('tam', 18)), int(lg.get('opacidad', 90)))
+                os.replace(final + '.tmp.mp4', final)
+                actualizar(tid, infos=infos, paso='')
             if t.get('url'):
                 try:
                     os.remove(ruta)
@@ -227,10 +263,8 @@ def publicar_todas(tid):
     actualizar(tid, estado='publicando', error='')
     t = buscar(tid)
     carpeta = os.path.join(TRABAJOS_DIR, tid)
-    final = os.path.join(carpeta, 'final.mp4')
-    info = t.get('info') or proceso.sondear(final)
     titulo, texto, tags = armar_texto(t)
-    extra = {'vertical': info.get('alto', 0) > info.get('ancho', 0), 'duracion': info.get('duracion', 0)}
+    formatos = formatos_de(t)
     for red, r in t['redes'].items():
         if r.get('estado') == 'publicado':
             continue
@@ -244,9 +278,12 @@ def publicar_todas(tid):
             continue
         actualizar_red(tid, red, estado='subiendo', error='')
         try:
+            final = archivo_final(t, formatos[red])
+            info = (t.get('infos') or {}).get(formatos[red]) or t.get('info') or proceso.sondear(final)
+            extra = {'vertical': info.get('alto', 0) > info.get('ancho', 0), 'duracion': info.get('duracion', 0)}
             ruta, nota_corte = final, ''
             if info.get('duracion', 0) > redes.TOPE[red] + 0.5:
-                ruta = os.path.join(carpeta, f'corto_{red}.mp4')
+                ruta = os.path.join(carpeta, f'corto_{red}_{formatos[red]}.mp4')
                 if not os.path.exists(ruta):
                     proceso.acortar(final, ruta, redes.TOPE[red])
                 nota_corte = f'Se subieron solo los primeros {redes.TOPE[red]} s (tope de {NOMBRE_RED[red]}). '
@@ -297,13 +334,11 @@ def _sin_secretos(d):
 
 
 def vista_cfg(c):
-    out = {'hay_cookies': os.path.exists(COOKIES), 'apps': {b: _sin_secretos(c['apps'][b]) for b in BLOQUES},
-           'perfiles': []}
+    out = {'hay_cookies': os.path.exists(COOKIES), 'perfiles': []}
     for p in c['perfiles']:
         out['perfiles'].append({
             'id': p['id'], 'nombre': p['nombre'], 'logo': p['logo'], 'hay_logo': os.path.exists(logo_de(p['id'])),
-            'formato': p.get('formato', 'vertical_difuminado'), 'hashtags': p.get('hashtags', ''),
-            'redes_marcadas': p.get('redes_marcadas', []),
+            'hashtags': p.get('hashtags', ''), 'por_red': p['por_red'],
             'cuentas': {b: _sin_secretos(p['cuentas'][b]) for b in BLOQUES},
             'conectadas': {r: {'ok': redes.conectada(r, bloque(c, p, redes.CFG_DE[r])),
                                'cuenta': redes.nombre_cuenta(r, bloque(c, p, redes.CFG_DE[r]))} for r in REDES},
@@ -416,7 +451,14 @@ class H(BaseHTTPRequestHandler):
                 return self.json(404, {'error': 'sin logo'})
             m = re.fullmatch(r'/api/trabajo/(\w+)/video', ruta)
             if m:
-                return self.video(os.path.join(TRABAJOS_DIR, m.group(1), 'final.mp4'))
+                t = buscar(m.group(1))
+                if not t:
+                    return self.json(404, {'error': 'no existe'})
+                fs = formatos_de(t)
+                f = (q.get('formato') or [''])[0]
+                if f not in fs.values():
+                    f = next(iter(fs.values()), FORMATO_DEF)
+                return self.video(archivo_final(t, f))
             m = re.fullmatch(r'/oauth/inicio/(youtube|meta|tiktok|linkedin)', ruta)
             if m:
                 return self.oauth_inicio(m.group(1), (q.get('perfil') or [''])[0])
@@ -467,9 +509,9 @@ class H(BaseHTTPRequestHandler):
         p = perfil(c, pid)
         if not p:
             return self.html(400, '<p>Elegí un perfil antes de conectar.</p>')
-        app = c['apps'][b]
+        app = bloque(c, p, b)
         if not all(app.get(k) for k in redes.CLAVES_APP[b]):
-            return self.html(400, '<p>Primero cargá los datos de la app de esta red en Ajustes.</p>')
+            return self.html(400, f'<p>Primero cargá los datos de la app de esta red en el perfil {p["nombre"]}.</p>')
         redirect = self.base_publica() + '/oauth/vuelta/' + b
         state = secrets.token_urlsafe(24)
         with candado:
@@ -527,8 +569,6 @@ class H(BaseHTTPRequestHandler):
             m = re.fullmatch(r'/api/trabajo/(\w+)/(aprobar|reintentar|borrar|texto)', ruta)
             if m:
                 return self.accion(m.group(1), m.group(2))
-            if ruta == '/api/apps':
-                return self.apps_guardar(self.cuerpo_json())
             if ruta == '/api/perfil':
                 return self.perfil_crear(self.cuerpo_json())
             m = re.fullmatch(r'/api/perfil/([0-9a-f]{8})(?:/(borrar|logo|logo/quitar|desconectar/(youtube|meta|tiktok|linkedin|x)))?', ruta)
@@ -565,13 +605,14 @@ class H(BaseHTTPRequestHandler):
             return self.json(400, {'error': 'Elegí al menos una red.'})
         if not d.get('derechos'):
             return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
-        if d.get('formato') not in proceso.FORMATOS:
-            d['formato'] = p.get('formato', 'vertical_difuminado')
+        pedidos = d.get('formatos') if isinstance(d.get('formatos'), dict) else {}
+        d['formatos'] = {r: pedidos.get(r) if pedidos.get(r) in proceso.FORMATOS else p['por_red'][r]['formato']
+                         for r in rs}
         tid = datetime.now().strftime('%Y%m%d%H%M%S') + secrets.token_hex(3)
         t = {'id': tid, 'creado': time.time(), 'usuario': self.usuario(), 'url': url, 'archivo': archivo,
              'nombre_archivo': d.get('nombre_archivo', ''), 'perfil': p['id'], 'perfil_nombre': p['nombre'],
              'estado': 'en_cola', 'error': '',
-             'opciones': {k: d.get(k) for k in ('formato', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar')},
+             'opciones': {k: d.get(k) for k in ('formatos', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar')},
              'redes': {r: {'estado': 'pendiente'} for r in rs}}
         with candado:
             ts = _leer(TRABAJOS, [])
@@ -621,22 +662,6 @@ class H(BaseHTTPRequestHandler):
                     pass
             return self.json(200, {'ok': True})
 
-    def apps_guardar(self, d):
-        with candado:
-            c = cfg()
-            for b, campos in d.items():
-                if b not in BLOQUES or not isinstance(campos, dict):
-                    continue
-                for k, v in campos.items():
-                    if k not in redes.CLAVES_APP[b] or not isinstance(v, str):
-                        continue
-                    v = v.strip()
-                    if v == '' and k in SECRETOS:
-                        continue  # vacío = no cambiar el secreto guardado
-                    c['apps'][b][k] = v
-            guardar_cfg(c)
-        return self.json(200, {'ok': True})
-
     def perfil_crear(self, d):
         nombre = (d.get('nombre') or '').strip()[:60]
         if not nombre:
@@ -675,12 +700,15 @@ class H(BaseHTTPRequestHandler):
                     for k, lo, hi in (('tam', 5, 50), ('opacidad', 10, 100)):
                         if k in lg:
                             p['logo'][k] = max(lo, min(hi, int(lg[k])))
-                if d.get('formato') in proceso.FORMATOS:
-                    p['formato'] = d['formato']
                 if 'hashtags' in d:
                     p['hashtags'] = str(d['hashtags'])[:1000]
-                if isinstance(d.get('redes_marcadas'), list):
-                    p['redes_marcadas'] = [r for r in d['redes_marcadas'] if r in REDES]
+                for r, v in (d.get('por_red') or {}).items():
+                    if r not in REDES or not isinstance(v, dict):
+                        continue
+                    if 'marcada' in v:
+                        p['por_red'][r]['marcada'] = bool(v['marcada'])
+                    if v.get('formato') in proceso.FORMATOS:
+                        p['por_red'][r]['formato'] = v['formato']
                 x_cambio = False
                 for bl, campos in (d.get('cuentas') or {}).items():
                     if bl not in BLOQUES or not isinstance(campos, dict):

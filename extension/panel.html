@@ -24,7 +24,7 @@
 <!-- ===================== NUEVO ===================== -->
 <section id="tab-nuevo" class="tab">
   <h1>Pasar un video</h1>
-  <p class="sub">Elegí el perfil, pegá el enlace o subí el archivo. Se usa el logo, el formato y las cuentas de ese perfil.</p>
+  <p class="sub">Elegí el perfil, pegá el enlace o subí el archivo. Se usan el logo, los valores por red y las cuentas de ese perfil.</p>
 
   <div class="tarjeta">
     <h2>Perfil <a href="#perfiles" class="enlace-chico">Administrar perfiles</a></h2>
@@ -47,7 +47,7 @@
 
   <div class="tarjeta">
     <h2><span class="n">2</span> Cómo adaptarlo</h2>
-    <div class="opciones" id="formatos"></div>
+    <p class="sub">El formato se elige red por red, en el paso 4.</p>
     <div class="tres">
       <label>Desde (segundos)<input id="inicio" type="number" min="0" step="0.5" placeholder="0"></label>
       <label>Hasta (segundos)<input id="fin" type="number" min="0" step="0.5" placeholder="hasta el final"></label>
@@ -67,7 +67,7 @@
   </div>
 
   <div class="tarjeta">
-    <h2><span class="n">4</span> Dónde publicarlo</h2>
+    <h2><span class="n">4</span> Dónde publicarlo y en qué formato</h2>
     <div class="redes" id="redes-elegir"></div>
     <label class="check"><input id="revisar" type="checkbox"> Revisar el video antes de publicar</label>
     <label class="check"><input id="derechos" type="checkbox"> Tengo derechos o permiso del autor para usar y republicar este video.</label>
@@ -87,7 +87,7 @@
 <!-- ===================== PERFILES ===================== -->
 <section id="tab-perfiles" class="tab">
   <h1>Perfiles</h1>
-  <p class="sub">Cada perfil tiene su logo, su formato, sus hashtags y sus propias cuentas en cada red. No se mezclan.</p>
+  <p class="sub">Cada perfil tiene su logo, sus hashtags, sus valores por red y sus propias apps y cuentas en cada red. No se mezclan. Los cambios se guardan solos.</p>
   <div class="perfiles">
     <aside>
       <div id="perfiles-lista"></div>
@@ -114,11 +114,6 @@
     </div>
     <p id="servidor-estado" class="msg"></p>
   </div>
-
-  <h2 class="titulo-seccion">Apps de cada red</h2>
-  <p class="sub">Para publicar, cada red pide una app creada en su portal de desarrolladores. Se cargan una sola vez y sirven para
-    todos los perfiles: después, en cada perfil, conectás la cuenta que corresponde.</p>
-  <div id="apps"></div>
 
   <div class="tarjeta">
     <h2>Cookies para descargar</h2>

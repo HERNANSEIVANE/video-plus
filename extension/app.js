@@ -20,11 +20,12 @@ const NOMBRE_FORMATO = Object.fromEntries(FORMATOS.map(([v, n]) => [v, n]));
 const POSICIONES = [['arriba_der', 'Arriba a la derecha'], ['arriba_izq', 'Arriba a la izquierda'],
   ['abajo_der', 'Abajo a la derecha'], ['abajo_izq', 'Abajo a la izquierda'], ['centro', 'Centro']];
 
-let estado = { trabajos: [], config: { apps: {}, perfiles: [] }, base: '' };
+let estado = { trabajos: [], config: { perfiles: [] }, base: '' };
 let archivoSubido = null;
 let editando = false;          // no redibujar la lista mientras se escribe en una revisión
 let perfilNuevo = localStorage.getItem('vp_perfil') || '';   // perfil elegido en "Nuevo"
 let aplicadoPara = null;       // perfil cuyos valores por defecto ya se cargaron en "Nuevo"
+let firmaRedes = '';           // para no redibujar las redes de "Nuevo" si no cambió nada
 let perfilEdit = '';           // perfil abierto en "Perfiles"
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,6 +67,7 @@ function avisoServidor(err) {
 // ---------- pestañas ----------
 function mostrar() {
   const tab = (location.hash || '#nuevo').slice(1);
+  if (tab !== 'perfiles') guardarYa();
   $$('.tab').forEach((s) => s.classList.toggle('visible', s.id === 'tab-' + tab));
   $$('nav a').forEach((a) => a.classList.toggle('activa', a.dataset.tab === tab));
   if (tab === 'perfiles') dibujarPerfiles();
@@ -89,8 +91,8 @@ async function cargar() {
 }
 
 // ====================== NUEVO ======================
-$('#formatos').innerHTML = FORMATOS.map(([v, n, d]) =>
-  `<label class="op"><input type="radio" name="formato" value="${v}"><b>${n}</b><small>${d}</small></label>`).join('');
+const selFormato = (actual, extra) => `<select ${extra || ''}>${FORMATOS.map(([v, n]) => `<option value="${v}" ${actual === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+const formatosDe = (t) => { const o = t.opciones || {}; return Object.fromEntries(Object.keys(t.redes).map((r) => [r, (o.formatos || {})[r] || o.formato || 'vertical_difuminado'])); };
 
 function dibujarNuevo() {
   $('#perfiles-elegir').innerHTML = perfiles().map((p) => `<label class="chip ${p.id === perfilNuevo ? 'activo' : ''}">
@@ -99,22 +101,25 @@ function dibujarNuevo() {
   const p = perfilPorId(perfilNuevo);
   if (!p) return;
   const nuevo = aplicadoPara !== p.id;
-  const cont = $('#redes-elegir');
-  const marcadas = new Set($$('#redes-elegir input:checked').map((i) => i.value));
-  const porDefecto = new Set(p.redes_marcadas.length ? p.redes_marcadas : Object.keys(RED));
-  cont.innerHTML = Object.keys(RED).map((r) => {
-    const k = p.conectadas[r] || {};
-    const marcada = k.ok && (nuevo ? porDefecto.has(r) : marcadas.has(r));
-    return `<label class="red ${k.ok ? '' : 'apagada'}"><input type="checkbox" value="${r}" ${k.ok ? '' : 'disabled'} ${marcada ? 'checked' : ''}>
-      <span class="ico ${r}">${LETRA[r]}</span><span>${RED[r]}<span class="cuenta">${k.ok ? esc(k.cuenta || 'Conectada') : 'Sin conectar en ' + esc(p.nombre)}</span></span></label>`;
-  }).join('');
+  const firma = JSON.stringify([p.id, p.nombre, p.conectadas, nuevo]);
+  if (nuevo || firma !== firmaRedes) {
+    // conservar lo que ya se eligió en pantalla (salvo al cambiar de perfil: ahí van los valores del perfil)
+    const antes = {};
+    $$('#redes-elegir .red').forEach((f) => { const c = f.querySelector('input'); antes[c.value] = { marcada: c.checked, formato: f.querySelector('select').value }; });
+    $('#redes-elegir').innerHTML = Object.keys(RED).map((r) => {
+      const k = p.conectadas[r] || {};
+      const d = nuevo || !antes[r] ? p.por_red[r] : antes[r];
+      return `<div class="red ${k.ok ? '' : 'apagada'}"><label><input type="checkbox" value="${r}" ${k.ok ? '' : 'disabled'} ${k.ok && d.marcada ? 'checked' : ''}>
+        <span class="ico ${r}">${LETRA[r]}</span><span>${RED[r]}<span class="cuenta">${k.ok ? esc(k.cuenta || 'Conectada') : 'Sin conectar en ' + esc(p.nombre)}</span></span></label>
+        ${selFormato(d.formato, `data-formato="${r}" title="Formato para ${RED[r]}"`)}</div>`;
+    }).join('');
+    firmaRedes = JSON.stringify([p.id, p.nombre, p.conectadas, false]);
+  }
   $('#logo').disabled = !p.hay_logo;
   $('#logo-mini').style.display = p.hay_logo ? 'inline-block' : 'none';
   if (p.hay_logo) $('#logo-mini').src = urlLogo(p);
   $('#logo-texto').textContent = p.hay_logo ? `Poner el logo de ${p.nombre}` : `${p.nombre} no tiene logo (se carga en Perfiles)`;
   if (nuevo) {
-    const f = document.querySelector(`input[name=formato][value="${p.formato}"]`) || document.querySelector('input[name=formato]');
-    f.checked = true;
     $('#hashtags').value = p.hashtags || '';
     $('#logo').checked = p.hay_logo;
     aplicadoPara = p.id;
@@ -161,7 +166,7 @@ $('#enviar').addEventListener('click', async () => {
   const d = {
     perfil: perfilNuevo,
     url: $('#url').value.trim(), archivo: archivoSubido?.archivo || '', nombre_archivo: archivoSubido?.nombre || '',
-    formato: document.querySelector('input[name=formato]:checked')?.value,
+    formatos: Object.fromEntries($$('#redes-elegir select[data-formato]').map((s) => [s.dataset.formato, s.value])),
     inicio: parseFloat($('#inicio').value) || 0, fin: parseFloat($('#fin').value) || 0,
     logo: $('#logo').checked && !$('#logo').disabled, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: $('#hashtags').value,
     redes: $$('#redes-elegir input:checked').map((i) => i.value),
@@ -191,31 +196,37 @@ function dibujarLista() {
   $('#lista').innerHTML = ts.map((t) => {
     const o = t.opciones || {};
     const tit = o.titulo || t.titulo_fuente || t.nombre_archivo || t.url || '(sin título)';
+    const fs = formatosDe(t);
+    const distintos = [...new Set(Object.values(fs))];
     const filas = Object.entries(t.redes).map(([r, x]) => `<div class="fila-red"><span class="ico ${r}">${LETRA[r]}</span>
         <b>${RED[r]}</b> <span>${ESTADO_RED[x.estado] || x.estado}</span>
+        ${distintos.length > 1 ? `<span class="det">${NOMBRE_FORMATO[fs[r]] || ''}</span>` : ''}
         ${x.cuenta ? `<span class="det">${esc(x.cuenta)}</span>` : ''}
         ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">ver</a>` : ''}
         ${x.nota ? `<span class="det">${esc(x.nota)}</span>` : ''}
         ${x.error ? `<span class="err">${esc(x.error)}</span>` : ''}</div>`).join('');
     const fecha = new Date(t.creado * 1000).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-    const dur = t.info?.duracion ? ` · ${Math.round(t.info.duracion)} s` : '';
+    const info = Object.values(t.infos || {})[0] || t.info;
+    const dur = info?.duracion ? ` · ${Math.round(info.duracion)} s` : '';
+    const urlVideo = (f) => `${BASE}/api/trabajo/${t.id}/video?formato=${f}`;
     let revision = '';
     if (t.estado === 'para_revisar') {
-      revision = `<div class="revision"><video src="${BASE}/api/trabajo/${t.id}/video" controls preload="metadata"></video>
+      revision = `<div class="revision"><div class="videos">${distintos.map((f) => `<figure><video src="${urlVideo(f)}" controls preload="metadata"></video>
+        <figcaption>${NOMBRE_FORMATO[f] || f}: ${Object.keys(fs).filter((r) => fs[r] === f).map((r) => RED[r]).join(', ')}</figcaption></figure>`).join('')}</div>
         <div><label>Título<input data-c="titulo" data-id="${t.id}" value="${esc(o.titulo || t.titulo_fuente || '')}"></label>
         <label>Texto<textarea data-c="texto" data-id="${t.id}" rows="5">${esc(o.texto || t.texto_fuente || '')}</textarea></label>
         <label>Hashtags<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label></div></div>`;
     }
-    const puedeVer = ['publicando', 'listo', 'parcial'].includes(t.estado) || (t.estado === 'error' && t.info);
+    const puedeVer = ['publicando', 'listo', 'parcial'].includes(t.estado) || (t.estado === 'error' && info);
     const acciones = [
       t.estado === 'para_revisar' ? `<button class="principal" data-a="aprobar" data-id="${t.id}">Aprobar y publicar</button>` : '',
       ['error', 'parcial'].includes(t.estado) ? `<button data-a="reintentar" data-id="${t.id}">Reintentar lo que falló</button>` : '',
-      puedeVer ? `<a href="${BASE}/api/trabajo/${t.id}/video" target="_blank" rel="noopener"><button>Ver video adaptado</button></a>` : '',
+      ...(puedeVer ? distintos.map((f) => `<a href="${urlVideo(f)}" target="_blank" rel="noopener"><button>Ver ${distintos.length > 1 ? esc(NOMBRE_FORMATO[f] || f) : 'video adaptado'}</button></a>`) : []),
       !['descargando', 'editando', 'publicando'].includes(t.estado) ? `<button class="peligro" data-a="borrar" data-id="${t.id}">Borrar</button>` : '',
     ].join('');
     return `<div class="item"><div class="cab"><div><div class="tit"><span class="etiqueta">${esc(t.perfil_nombre || '')}</span> ${esc(tit)}</div>
-        <div class="origen">${esc(t.url || ('Archivo: ' + (t.nombre_archivo || '')))} · ${NOMBRE_FORMATO[o.formato] || ''}${dur} · ${fecha}${t.usuario && t.usuario !== 'local' ? ' · ' + esc(t.usuario) : ''}</div></div>
-        <span class="estado e-${t.estado}">${ESTADO[t.estado] || t.estado}</span></div>
+        <div class="origen">${esc(t.url || ('Archivo: ' + (t.nombre_archivo || '')))} · ${distintos.map((f) => NOMBRE_FORMATO[f] || f).join(' + ')}${dur} · ${fecha}${t.usuario && t.usuario !== 'local' ? ' · ' + esc(t.usuario) : ''}</div></div>
+        <span class="estado e-${t.estado}">${ESTADO[t.estado] || t.estado}${t.paso ? ' · ' + esc(t.paso) : ''}</span></div>
       ${t.error ? `<p class="msg error">${esc(t.error)}</p>` : ''}
       ${revision}<div class="filas-redes">${filas}</div><div class="acciones">${acciones}</div></div>`;
   }).join('');
@@ -248,38 +259,54 @@ $('#lista').addEventListener('click', async (e) => {
 });
 
 // ====================== PERFILES ======================
+// Datos de cada red: la app propia del perfil (cada perfil entra a SUS canales) + opciones de la cuenta.
 const CUENTAS = [
-  { b: 'youtube', redes: ['youtube'], titulo: 'YouTube', oauth: true },
-  { b: 'meta', redes: ['facebook', 'instagram'], titulo: 'Facebook e Instagram', oauth: true },
-  { b: 'tiktok', redes: ['tiktok'], titulo: 'TikTok', oauth: true },
-  { b: 'linkedin', redes: ['linkedin'], titulo: 'LinkedIn', oauth: true },
-  { b: 'x', redes: ['x'], titulo: 'X', oauth: false },
+  { b: 'youtube', redes: ['youtube'], titulo: 'YouTube', portal: 'console.cloud.google.com', oauth: true,
+    pasos: 'Creá un proyecto, activá "YouTube Data API v3", configurá la pantalla de consentimiento y creá un ID de cliente OAuth de tipo "Aplicación web" con esta dirección de vuelta. Hasta que Google audite el proyecto, los videos suben como privados.',
+    campos: [['client_id', 'ID de cliente'], ['client_secret', 'Secreto del cliente', 1]] },
+  { b: 'meta', redes: ['facebook', 'instagram'], titulo: 'Facebook e Instagram', portal: 'developers.facebook.com', oauth: true,
+    pasos: 'Creá una app de tipo "Empresa", agregá "Inicio de sesión con Facebook para empresas" y la API de Instagram con inicio de sesión de Facebook, y cargá esta dirección de vuelta en "URI de redireccionamiento de OAuth válidos". El Instagram tiene que ser profesional y estar vinculado a la página.',
+    campos: [['app_id', 'Identificador de la app'], ['app_secret', 'Clave secreta de la app', 1]] },
+  { b: 'tiktok', redes: ['tiktok'], titulo: 'TikTok', portal: 'developers.tiktok.com', oauth: true,
+    pasos: 'Creá una app, agregá "Login Kit" y "Content Posting API" y registrá esta dirección de vuelta. TikTok exige https: conectá la cuenta entrando por la dirección de Cloudflare. Hasta que TikTok audite la app, el video llega como borrador.',
+    campos: [['client_key', 'Client key'], ['client_secret', 'Client secret', 1]] },
+  { b: 'linkedin', redes: ['linkedin'], titulo: 'LinkedIn', portal: 'linkedin.com/developers', oauth: true,
+    pasos: 'Creá una app (pide una página de empresa), agregá "Share on LinkedIn" y "Sign In with LinkedIn using OpenID Connect" y cargá esta dirección de vuelta en "Authorized redirect URLs". El permiso dura 60 días.',
+    campos: [['client_id', 'Client ID'], ['client_secret', 'Client secret', 1]] },
+  { b: 'x', redes: ['x'], titulo: 'X', portal: 'developer.x.com', oauth: false,
+    pasos: 'X cobra cada publicación con créditos. Creá una app con permisos de "Lectura y escritura", copiá la API Key y su Secret, y generá el Access Token y su Secret con la cuenta de este perfil.',
+    campos: [['consumer_key', 'API Key'], ['consumer_secret', 'API Key Secret', 1], ['access_token', 'Access Token', 1], ['access_secret', 'Access Token Secret', 1]] },
 ];
 const opcionesSel = (pares, actual) => pares.map(([v, n]) => `<option value="${v}" ${actual === v ? 'selected' : ''}>${n}</option>`).join('');
 
-function appCargada(b) {
-  const a = estado.config.apps[b] || {};
-  return { youtube: a.client_id && a.client_secret, meta: a.app_id && a.app_secret, tiktok: a.client_key && a.client_secret,
+function appCargada(p, b) {
+  const a = p.cuentas[b] || {};
+  return !!{ youtube: a.client_id && a.client_secret, meta: a.app_id && a.app_secret, tiktok: a.client_key && a.client_secret,
     linkedin: a.client_id && a.client_secret, x: a.consumer_key && a.consumer_secret }[b];
 }
 
-function dibujarPerfiles() {
-  if (!perfilPorId(perfilEdit)) perfilEdit = perfilNuevo || perfiles()[0]?.id || '';
+function dibujarListaPerfiles() {
   $('#perfiles-lista').innerHTML = perfiles().map((p) => {
     const n = Object.values(p.conectadas).filter((k) => k.ok).length;
     return `<button class="perfil-item ${p.id === perfilEdit ? 'activo' : ''}" data-perfil="${p.id}">
       ${p.hay_logo ? `<img src="${urlLogo(p)}" alt="">` : '<span class="sin-logo">—</span>'}
       <span><b>${esc(p.nombre)}</b><small>${n} ${n === 1 ? 'red conectada' : 'redes conectadas'}</small></span></button>`;
   }).join('');
+}
+
+function dibujarPerfiles() {
+  if (!perfilPorId(perfilEdit)) perfilEdit = perfilNuevo || perfiles()[0]?.id || '';
+  dibujarListaPerfiles();
   const p = perfilPorId(perfilEdit);
   if (!p) { $('#perfil-editor').innerHTML = ''; return; }
   const lg = p.logo || {};
   $('#perfil-editor').innerHTML = `
     <div class="tarjeta">
       <div class="cab-perfil">
-        <label class="nombre-perfil">Nombre<input id="pe-nombre" value="${esc(p.nombre)}"></label>
+        <label class="nombre-perfil">Nombre<input id="pe-nombre" data-g="nombre" value="${esc(p.nombre)}"></label>
         <div class="acciones"><button id="pe-duplicar">Duplicar</button><button id="pe-borrar" class="peligro">Borrar</button></div>
       </div>
+      <small id="pe-guardado" class="guardado">Los cambios se guardan solos.</small>
     </div>
     <div class="tarjeta">
       <h2>Logo</h2>
@@ -296,14 +323,16 @@ function dibujarPerfiles() {
     </div>
     <div class="tarjeta">
       <h2>Valores por defecto al pasar un video</h2>
-      <label>Formato<select id="pe-formato">${opcionesSel(FORMATOS.map(([v, n]) => [v, n]), p.formato)}</select></label>
-      <label>Hashtags<input id="pe-hashtags" value="${esc(p.hashtags || '')}" placeholder="#reformalaboral #pymes"></label>
-      <label>Redes marcadas de entrada <small>Si no marcás ninguna, se marcan todas las conectadas.</small></label>
-      <div class="redes-mini">${Object.keys(RED).map((r) => `<label class="check"><input type="checkbox" class="pe-red" value="${r}" ${p.redes_marcadas.includes(r) ? 'checked' : ''}> ${RED[r]}</label>`).join('')}</div>
-      <button id="pe-guardar" class="principal">Guardar perfil</button>
+      <label>Hashtags<input id="pe-hashtags" data-g="hashtags" value="${esc(p.hashtags || '')}" placeholder="#reformalaboral #pymes"></label>
+      <p class="sub">Red por red: si viene marcada al pasar un video y en qué formato sale. Cada red recibe su propia versión.</p>
+      <table class="por-red"><thead><tr><th>Red</th><th>Marcada de entrada</th><th>Formato</th></tr></thead><tbody>
+      ${Object.keys(RED).map((r) => `<tr><td><span class="ico ${r}">${LETRA[r]}</span> ${RED[r]}</td>
+        <td><input type="checkbox" data-pr="${r}" data-campo="marcada" ${p.por_red[r].marcada ? 'checked' : ''}></td>
+        <td>${selFormato(p.por_red[r].formato, `data-pr="${r}" data-campo="formato"`)}</td></tr>`).join('')}
+      </tbody></table>
     </div>
     <h2 class="titulo-seccion">Cuentas de ${esc(p.nombre)}</h2>
-    <p class="sub">Las cuentas donde publica este perfil. Al tocar "Conectar" se abre la red: entrá con la cuenta de ${esc(p.nombre)}.</p>
+    <p class="sub">Cada perfil usa su propia app en cada red, así entra a sus propios canales. Cargá los datos de la app y tocá "Conectar": se abre la red y entrás con la cuenta de ${esc(p.nombre)}.</p>
     <div id="pe-cuentas">${dibujarCuentasHtml(p)}</div>`;
   posicionarMock();
 }
@@ -314,22 +343,24 @@ function dibujarCuentasHtml(p) {
     const est = t.redes.map((r) => { const k = p.conectadas[r] || {};
       return `<span>${RED[r]}: ${k.ok ? `<span class="ok">conectado</span> ${esc(k.cuenta || '')}` : '<span class="no">sin conectar</span>'}</span>`; }).join(' · ');
     const conectada = t.redes.some((r) => (p.conectadas[r] || {}).ok);
+    const hayApp = appCargada(p, t.b);
+    const campos = t.campos.map(([k, n, secreto]) => `<label>${n}<input ${secreto ? 'type="password"' : ''} data-cb="${t.b}" data-k="${k}"
+        value="${secreto ? '' : esc(cu[k] || '')}" placeholder="${secreto && cu[k] ? 'Guardado (dejalo vacío para no cambiarlo)' : ''}" autocomplete="off"></label>`).join('');
     let extra = '';
     if (t.b === 'youtube') extra = `<label>Visibilidad<select data-cb="youtube" data-k="privacidad">${opcionesSel([['public', 'Público'], ['unlisted', 'No listado'], ['private', 'Privado']], cu.privacidad || 'public')}</select></label>`;
     if (t.b === 'meta' && cu.paginas?.length) extra = `<label>Página donde publicar<select data-cb="meta" data-k="pagina_elegida">${opcionesSel(cu.paginas.map((x) => [x.id, x.nombre + (x.ig_usuario ? ' · Instagram @' + x.ig_usuario : ' · sin Instagram')]), cu.pagina_elegida)}</select></label>`;
     if (t.b === 'tiktok') extra = `<div class="dos"><label>Cómo publicar<select data-cb="tiktok" data-k="modo">${opcionesSel([['borrador', 'Borrador en la app de TikTok'], ['directo', 'Publicar directo (app auditada)']], cu.modo || 'borrador')}</select></label>
       <label>Privacidad al publicar directo<select data-cb="tiktok" data-k="privacidad">${opcionesSel([['SELF_ONLY', 'Solo yo'], ['PUBLIC_TO_EVERYONE', 'Público'], ['MUTUAL_FOLLOW_FRIENDS', 'Amigos']], cu.privacidad || 'SELF_ONLY')}</select></label></div>`;
-    if (t.b === 'x') extra = `<p class="sub">En developer.x.com, en la app, generá el Access Token y Secret <b>con la cuenta de ${esc(p.nombre)}</b> y pegalos acá.</p>
-      <div class="dos"><label>Access Token<input type="password" data-cb="x" data-k="access_token" placeholder="${cu.access_token ? 'Guardado (dejalo vacío para no cambiarlo)' : ''}" autocomplete="off"></label>
-      <label>Access Token Secret<input type="password" data-cb="x" data-k="access_secret" placeholder="${cu.access_secret ? 'Guardado (dejalo vacío para no cambiarlo)' : ''}" autocomplete="off"></label></div>`;
-    const sinApp = !appCargada(t.b);
-    return `<div class="tarjeta conexion"><h2><span class="ico ${t.redes[0]}">${LETRA[t.redes[0]]}</span>${t.titulo}</h2>
+    return `<div class="tarjeta conexion" data-tarjeta="${t.b}"><h2><span class="ico ${t.redes[0]}">${LETRA[t.redes[0]]}</span>${t.titulo}
+        ${hayApp ? '<span class="ok chico-estado">app cargada</span>' : '<span class="no chico-estado">sin app</span>'}</h2>
       <div>${est}</div>
-      ${sinApp ? `<p class="msg error">Falta cargar la app de ${t.titulo} en <a href="#ajustes">Ajustes</a>.</p>` : ''}
+      <details ${hayApp ? '' : 'open'}><summary>Datos de la app de ${t.titulo} de ${esc(p.nombre)}</summary>
+        <p class="sub">En <b>${t.portal}</b>, con la cuenta de ${esc(p.nombre)}: ${t.pasos}</p>
+        ${t.oauth ? `<p>Dirección de vuelta: <span class="vuelta">${esc(estado.base)}/oauth/vuelta/${t.b}</span></p>` : ''}
+        <div class="dos">${campos}</div></details>
       ${extra}
       <div class="fila">
-        ${extra ? `<button data-guardar-cuenta="${t.b}">Guardar</button>` : ''}
-        ${t.oauth && !sinApp ? `<a href="${BASE}/oauth/inicio/${t.b}?perfil=${p.id}" target="_blank" rel="noopener"><button class="principal chico">${conectada ? 'Volver a conectar' : 'Conectar'}</button></a>` : ''}
+        ${t.oauth && hayApp ? `<a href="${BASE}/oauth/inicio/${t.b}?perfil=${p.id}" target="_blank" rel="noopener"><button class="principal chico">${conectada ? 'Volver a conectar' : 'Conectar'}</button></a>` : ''}
         ${conectada ? `<button class="peligro" data-desconectar="${t.b}">Desconectar</button>` : ''}</div></div>`;
   }).join('');
 }
@@ -349,15 +380,17 @@ function posicionarMock() {
   }
 }
 
-$('#perfiles-lista').addEventListener('click', (e) => {
+$('#perfiles-lista').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-perfil]');
   if (!b) return;
+  await guardarYa();
   perfilEdit = b.dataset.perfil;
   dibujarPerfiles();
 });
 
 $('#perfil-crear').addEventListener('click', async () => {
   try {
+    await guardarYa();
     const r = await api('/api/perfil', { nombre: $('#perfil-nuevo-nombre').value });
     $('#perfil-nuevo-nombre').value = '';
     perfilEdit = r.id;
@@ -366,23 +399,79 @@ $('#perfil-crear').addEventListener('click', async () => {
   } catch (e) { toast(e.message); }
 });
 
+// ---- guardado automático: cada cambio se graba solo, sin botón ----
+let pendientes = {}, reloj = null, guardando = Promise.resolve();
+function marcarGuardado(t, error) { const g = $('#pe-guardado'); if (g) { g.textContent = t; g.classList.toggle('error', !!error); } }
+function mezclar(a, b) { for (const [k, v] of Object.entries(b)) a[k] = (v && typeof v === 'object' && !Array.isArray(v)) ? mezclar(a[k] || {}, v) : v; return a; }
+function programar(cambio, ya) {
+  mezclar(pendientes, cambio);
+  marcarGuardado('Guardando…');
+  clearTimeout(reloj);
+  reloj = setTimeout(guardarYa, ya ? 0 : 700);
+}
+function guardarYa() {
+  clearTimeout(reloj);
+  const pid = perfilEdit, d = pendientes;
+  pendientes = {};
+  if (!Object.keys(d).length) return guardando;
+  guardando = guardando.then(async () => {
+    try {
+      await api(`/api/perfil/${pid}`, d);
+      marcarGuardado('Guardado ✓');
+      if (aplicadoPara === pid) aplicadoPara = null; // que "Nuevo" tome los valores nuevos
+      const antes = perfilPorId(pid);
+      const appAntes = antes && CUENTAS.map((t) => appCargada(antes, t.b)).join();
+      await cargar();
+      const p = perfilPorId(pid);
+      if (perfilEdit === pid && p) {
+        dibujarListaPerfiles();
+        if (d.cuentas && CUENTAS.map((t) => appCargada(p, t.b)).join() !== appAntes) refrescarCuentas();
+      }
+    } catch (err) { marcarGuardado('No se guardó: ' + err.message, true); toast(err.message); }
+  });
+  return guardando;
+}
+function cambioDe(el) {
+  if (el.dataset.g) return { [el.dataset.g]: el.value };
+  if (el.dataset.pr) return { por_red: { [el.dataset.pr]: { [el.dataset.campo]: el.type === 'checkbox' ? el.checked : el.value } } };
+  if (el.dataset.cb) {
+    if (el.type === 'password' && !el.value.trim()) return null; // vacío = no cambiar el secreto guardado
+    return { cuentas: { [el.dataset.cb]: { [el.dataset.k]: el.value } } };
+  }
+  if (['pe-pos', 'pe-tam', 'pe-op'].includes(el.id)) return { logo: { posicion: $('#pe-pos').value, tam: +$('#pe-tam').value, opacidad: +$('#pe-op').value } };
+  return null;
+}
+
 $('#perfil-editor').addEventListener('input', (e) => {
-  if (['pe-pos', 'pe-tam', 'pe-op'].includes(e.target.id)) {
-    if (e.target.id === 'pe-tam') $('#pe-tam-v').textContent = e.target.value;
-    if (e.target.id === 'pe-op') $('#pe-op-v').textContent = e.target.value;
+  const el = e.target;
+  if (['pe-pos', 'pe-tam', 'pe-op'].includes(el.id)) {
+    if (el.id === 'pe-tam') $('#pe-tam-v').textContent = el.value;
+    if (el.id === 'pe-op') $('#pe-op-v').textContent = el.value;
     posicionarMock();
+  }
+  // texto común: se guarda al dejar de escribir; las claves, al salir del campo
+  if ((el.dataset.g || (el.dataset.cb && el.type !== 'password')) && el.tagName === 'INPUT') {
+    if (el.dataset.g === 'nombre' && !el.value.trim()) return;
+    const c = cambioDe(el); if (c) programar(c);
   }
 });
 
 $('#perfil-editor').addEventListener('change', async (e) => {
-  if (e.target.id !== 'pe-logo-archivo') return;
-  const f = e.target.files[0]; if (!f) return;
-  try {
-    await api(`/api/perfil/${perfilEdit}/logo`, f, true);
-    logoVersion[perfilEdit] = Date.now();
-    toast('Logo cargado.');
-    await cargar(); dibujarPerfiles();
-  } catch (err) { toast(err.message); }
+  const el = e.target;
+  if (el.id === 'pe-logo-archivo') {
+    const f = el.files[0]; if (!f) return;
+    try {
+      await guardarYa(); // primero lo que esté escrito, así no se pierde nada al redibujar
+      await api(`/api/perfil/${perfilEdit}/logo`, f, true);
+      logoVersion[perfilEdit] = Date.now();
+      toast('Logo cargado.');
+      await cargar(); dibujarPerfiles();
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (el.dataset.g === 'nombre' && !el.value.trim()) { toast('El nombre no puede quedar vacío.'); el.value = perfilPorId(perfilEdit)?.nombre || ''; return; }
+  const c = cambioDe(el);
+  if (c) programar(c, true);
 });
 
 $('#perfil-editor').addEventListener('click', async (e) => {
@@ -390,45 +479,30 @@ $('#perfil-editor').addEventListener('click', async (e) => {
   const p = perfilPorId(perfilEdit);
   if (!p) return;
   try {
-    if (id === 'pe-guardar') {
-      await api(`/api/perfil/${p.id}`, {
-        nombre: $('#pe-nombre').value,
-        logo: { posicion: $('#pe-pos').value, tam: +$('#pe-tam').value, opacidad: +$('#pe-op').value },
-        formato: $('#pe-formato').value, hashtags: $('#pe-hashtags').value,
-        redes_marcadas: $$('.pe-red:checked').map((i) => i.value),
-      });
-      if (aplicadoPara === p.id) aplicadoPara = null; // que "Nuevo" tome los valores nuevos
-      toast('Perfil guardado.');
-      await cargar(); dibujarPerfiles();
-    }
     if (id === 'pe-duplicar') {
-      const nombre = prompt('Nombre del perfil nuevo (copia logo, formato y hashtags; las cuentas se conectan aparte):', p.nombre + ' (copia)');
+      await guardarYa();
+      const nombre = prompt('Nombre del perfil nuevo (copia logo, hashtags y valores por red; las apps y cuentas se cargan aparte):', p.nombre + ' (copia)');
       if (!nombre) return;
       const r = await api('/api/perfil', { nombre, copiar_de: p.id });
       perfilEdit = r.id;
       await cargar(); dibujarPerfiles();
     }
     if (id === 'pe-borrar') {
-      if (!confirm(`¿Borrar el perfil ${p.nombre}? Se desconectan sus cuentas y se borra su logo. Las publicaciones ya hechas quedan.`)) return;
+      if (!confirm(`¿Borrar el perfil ${p.nombre}? Se borran sus apps, se desconectan sus cuentas y se borra su logo. Las publicaciones ya hechas quedan.`)) return;
+      pendientes = {}; clearTimeout(reloj);
       await api(`/api/perfil/${p.id}/borrar`, {});
       perfilEdit = '';
       await cargar(); dibujarPerfiles();
     }
     if (id === 'pe-logo-quitar') {
+      await guardarYa();
       await api(`/api/perfil/${p.id}/logo/quitar`, {});
       await cargar(); dibujarPerfiles();
-    }
-    const g = e.target.closest('[data-guardar-cuenta]');
-    if (g) {
-      const b = g.dataset.guardarCuenta, campos = {};
-      $$(`#pe-cuentas [data-cb="${b}"]`).forEach((i) => campos[i.dataset.k] = i.value);
-      await api(`/api/perfil/${p.id}`, { cuentas: { [b]: campos } });
-      toast('Guardado.');
-      await cargar(); refrescarCuentas();
     }
     const d = e.target.closest('[data-desconectar]');
     if (d) {
       if (!confirm('¿Desconectar esta cuenta del perfil ' + p.nombre + '?')) return;
+      await guardarYa();
       await api(`/api/perfil/${p.id}/desconectar/${d.dataset.desconectar}`, {});
       await cargar(); refrescarCuentas();
     }
@@ -437,54 +511,21 @@ $('#perfil-editor').addEventListener('click', async (e) => {
 
 function refrescarCuentas() {
   const p = perfilPorId(perfilEdit);
-  if (p && $('#pe-cuentas')) $('#pe-cuentas').innerHTML = dibujarCuentasHtml(p);
+  if (!p || !$('#pe-cuentas')) return;
+  // conservar el campo donde se está escribiendo y qué datos de app estaban abiertos
+  const a = document.activeElement, foco = a?.dataset?.cb ? `[data-cb="${a.dataset.cb}"][data-k="${a.dataset.k}"]` : '';
+  const abiertos = $$('#pe-cuentas [data-tarjeta]').filter((t) => t.querySelector('details')?.open).map((t) => t.dataset.tarjeta);
+  $('#pe-cuentas').innerHTML = dibujarCuentasHtml(p);
+  abiertos.forEach((b) => { const d = document.querySelector(`#pe-cuentas [data-tarjeta="${b}"] details`); if (d) d.open = true; });
+  if (foco) document.querySelector('#pe-cuentas ' + foco)?.focus();
 }
 // al volver de la pestaña de conexión (OAuth), actualizar el estado de las cuentas
-window.addEventListener('focus', async () => { if (location.hash === '#perfiles' && await cargar()) refrescarCuentas(); });
+window.addEventListener('focus', async () => { if (location.hash === '#perfiles' && !Object.keys(pendientes).length && await cargar()) { dibujarListaPerfiles(); refrescarCuentas(); } });
 
 // ====================== AJUSTES ======================
-const APPS = [
-  { b: 'youtube', titulo: 'YouTube', portal: 'console.cloud.google.com', oauth: true,
-    pasos: 'Creá un proyecto, activá "YouTube Data API v3", configurá la pantalla de consentimiento y creá un ID de cliente OAuth de tipo "Aplicación web" con esta dirección de vuelta. Hasta que Google audite el proyecto, los videos suben como privados.',
-    campos: [['client_id', 'ID de cliente'], ['client_secret', 'Secreto del cliente', 1]] },
-  { b: 'meta', titulo: 'Facebook e Instagram', portal: 'developers.facebook.com', oauth: true,
-    pasos: 'Creá una app de tipo "Empresa", agregá "Inicio de sesión con Facebook para empresas" y la API de Instagram con inicio de sesión de Facebook, y cargá esta dirección de vuelta en "URI de redireccionamiento de OAuth válidos". Cada Instagram tiene que ser profesional y estar vinculado a su página.',
-    campos: [['app_id', 'Identificador de la app'], ['app_secret', 'Clave secreta de la app', 1]] },
-  { b: 'tiktok', titulo: 'TikTok', portal: 'developers.tiktok.com', oauth: true,
-    pasos: 'Creá una app, agregá "Login Kit" y "Content Posting API" y registrá esta dirección de vuelta. TikTok exige https: conectá las cuentas entrando por la dirección de Cloudflare. Hasta que TikTok audite la app, el video llega como borrador.',
-    campos: [['client_key', 'Client key'], ['client_secret', 'Client secret', 1]] },
-  { b: 'linkedin', titulo: 'LinkedIn', portal: 'linkedin.com/developers', oauth: true,
-    pasos: 'Creá una app (pide una página de empresa), agregá "Share on LinkedIn" y "Sign In with LinkedIn using OpenID Connect" y cargá esta dirección de vuelta en "Authorized redirect URLs". El permiso dura 60 días.',
-    campos: [['client_id', 'Client ID'], ['client_secret', 'Client secret', 1]] },
-  { b: 'x', titulo: 'X', portal: 'developer.x.com', oauth: false,
-    pasos: 'X cobra cada publicación con créditos. Creá una app con permisos de "Lectura y escritura" y copiá la API Key y su Secret. El Access Token de cada cuenta se carga en su perfil.',
-    campos: [['consumer_key', 'API Key'], ['consumer_secret', 'API Key Secret', 1]] },
-];
-
 function dibujarAjustes() {
-  $('#apps').innerHTML = APPS.map((t) => {
-    const a = estado.config.apps[t.b] || {};
-    const campos = t.campos.map(([k, n, secreto]) => `<label>${n}<input ${secreto ? 'type="password"' : ''} data-ab="${t.b}" data-k="${k}"
-        value="${secreto ? '' : esc(a[k] || '')}" placeholder="${secreto && a[k] ? 'Guardado (dejalo vacío para no cambiarlo)' : ''}" autocomplete="off"></label>`).join('');
-    return `<div class="tarjeta conexion"><h2><span class="ico ${t.b === 'meta' ? 'facebook' : t.b}">${LETRA[t.b === 'meta' ? 'facebook' : t.b]}</span>${t.titulo}
-        ${appCargada(t.b) ? '<span class="ok chico-estado">app cargada</span>' : '<span class="no chico-estado">sin app</span>'}</h2>
-      <details ${appCargada(t.b) ? '' : 'open'}><summary>Datos de la app</summary>
-        <p class="sub">En <b>${t.portal}</b>: ${t.pasos}</p>
-        ${t.oauth ? `<p>Dirección de vuelta: <span class="vuelta">${esc(estado.base)}/oauth/vuelta/${t.b}</span></p>` : ''}
-        <div class="dos">${campos}</div>
-        <button data-guardar-app="${t.b}">Guardar</button></details></div>`;
-  }).join('');
   $('#cookies-estado').textContent = estado.config.hay_cookies ? 'Hay cookies cargadas.' : 'No hay cookies cargadas.';
 }
-
-$('#apps').addEventListener('click', async (e) => {
-  const g = e.target.closest('[data-guardar-app]');
-  if (!g) return;
-  const b = g.dataset.guardarApp, campos = {};
-  $$(`#apps [data-ab="${b}"]`).forEach((i) => campos[i.dataset.k] = i.value);
-  try { await api('/api/apps', { [b]: campos }); toast('Guardado.'); await cargar(); dibujarAjustes(); }
-  catch (err) { toast(err.message); }
-});
 
 $('#cookies-archivo').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
