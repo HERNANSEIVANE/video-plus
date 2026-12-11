@@ -82,3 +82,7 @@ La app muestra quién entró con el encabezado `Cf-Access-Authenticated-User-Ema
 - `servidor/redes.py`: la publicación en cada red.
 - `extension/`: la extensión. `panel.html`, `app.js` y `estilo.css` son la pantalla, y la versión web del servidor usa esos mismos archivos. `ext.js` lee la dirección del servidor (solo en la extensión). `fondo.js` maneja el ícono y el menú del botón derecho.
 - `servidor/local/`: los videos, el registro de trabajos, los logos de cada perfil, las cookies y el log. Está en `.gitignore`.
+
+## Título y texto con IA del navegador
+
+Cada perfil guarda sus instrucciones para el título y para el texto. Al pasar un video, el botón "Escribir con la IA del navegador" redacta ambos con esas instrucciones usando la IA integrada de Chrome (necesita Chrome 138 o más nuevo con la IA integrada activada; no envía nada a internet). Los hashtags salen directamente del perfil.

@@ -61,8 +61,11 @@
       <input id="titulo" maxlength="100"></label>
     <label>Texto de la publicación <small>Vacío = la descripción del video original.</small>
       <textarea id="texto" rows="4"></textarea></label>
-    <label>Hashtags <small>Separados por espacio o coma. Vienen del perfil; podés cambiarlos para este video.</small>
-      <input id="hashtags" placeholder="#pymes #emprendedores"></label>
+    <div class="ia-fila">
+      <button type="button" id="ia-generar" class="sec">Escribir con la IA del navegador</button>
+      <small id="ia-estado">Usa las instrucciones del perfil. Escribí arriba de qué trata el video (en el título o el texto) y la IA lo redacta.</small>
+    </div>
+    <p class="hash-perfil">Hashtags del perfil: <b id="hash-perfil">—</b> <small>(se agregan solos; se cambian en Perfiles)</small></p>
     <small>X corta el texto en 280 caracteres. Si el video dura más de 2:20, a X se sube solo el comienzo.</small>
   </div>
 

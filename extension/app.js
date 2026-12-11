@@ -115,12 +115,12 @@ function dibujarNuevo() {
     }).join('');
     firmaRedes = JSON.stringify([p.id, p.nombre, p.conectadas, false]);
   }
+  $('#hash-perfil').textContent = p.hashtags || '(el perfil no tiene hashtags)';
   $('#logo').disabled = !p.hay_logo;
   $('#logo-mini').style.display = p.hay_logo ? 'inline-block' : 'none';
   if (p.hay_logo) $('#logo-mini').src = urlLogo(p);
   $('#logo-texto').textContent = p.hay_logo ? `Poner el logo de ${p.nombre}` : `${p.nombre} no tiene logo (se carga en Perfiles)`;
   if (nuevo) {
-    $('#hashtags').value = p.hashtags || '';
     $('#logo').checked = p.hay_logo;
     aplicadoPara = p.id;
   }
@@ -168,7 +168,7 @@ $('#enviar').addEventListener('click', async () => {
     url: $('#url').value.trim(), archivo: archivoSubido?.archivo || '', nombre_archivo: archivoSubido?.nombre || '',
     formatos: Object.fromEntries($$('#redes-elegir select[data-formato]').map((s) => [s.dataset.formato, s.value])),
     inicio: parseFloat($('#inicio').value) || 0, fin: parseFloat($('#fin').value) || 0,
-    logo: $('#logo').checked && !$('#logo').disabled, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: $('#hashtags').value,
+    logo: $('#logo').checked && !$('#logo').disabled, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: (perfilPorId(perfilNuevo) || {}).hashtags || '',
     redes: $$('#redes-elegir input:checked').map((i) => i.value),
     revisar: $('#revisar').checked, derechos: $('#derechos').checked,
   };
@@ -325,6 +325,10 @@ function dibujarPerfiles() {
     <div class="tarjeta">
       <h2>Valores por defecto al pasar un video</h2>
       <label>Hashtags<input id="pe-hashtags" data-g="hashtags" value="${esc(p.hashtags || '')}" placeholder="#reformalaboral #pymes"></label>
+      <label>Instrucciones para el título <small>La IA las sigue al escribir el título de cada video.</small>
+        <textarea id="pe-instr-titulo" data-g="instr_titulo" rows="3" placeholder="Ej.: corto, en castellano rioplatense, con gancho, sin emojis">${esc(p.instr_titulo || '')}</textarea></label>
+      <label>Instrucciones para el texto <small>Y para la descripción de la publicación.</small>
+        <textarea id="pe-instr-texto" data-g="instr_texto" rows="4" placeholder="Ej.: tono cercano, 2 o 3 líneas, terminar invitando a seguir la cuenta">${esc(p.instr_texto || '')}</textarea></label>
       <p class="sub">Red por red: si viene marcada al pasar un video y en qué formato sale. Cada red recibe su propia versión.</p>
       <table class="por-red"><thead><tr><th>Red</th><th>Marcada de entrada</th><th>Formato</th></tr></thead><tbody>
       ${Object.keys(RED).map((r) => `<tr><td><span class="ico ${r}">${LETRA[r]}</span> ${RED[r]}</td>
@@ -447,7 +451,7 @@ $('#perfil-editor').addEventListener('input', (e) => {
     posicionarMock();
   }
   // texto común: se guarda al dejar de escribir; las claves, al salir del campo
-  if ((el.dataset.g || (el.dataset.cb && el.type !== 'password')) && el.tagName === 'INPUT') {
+  if ((el.dataset.g || (el.dataset.cb && el.type !== 'password')) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
     if (el.dataset.g === 'nombre' && !el.value.trim()) return;
     const c = cambioDe(el); if (c) programar(c);
   }
@@ -576,3 +580,45 @@ if (pedido && /^https?:\/\//.test(pedido)) {
 // ---------- arranque ----------
 cargar().then(mostrar);
 setInterval(() => { if (!document.hidden && location.hash !== '#perfiles' && location.hash !== '#ajustes') cargar(); }, 4000);
+
+
+// ---------- Escribir título y texto con la IA del navegador (Gemini Nano, sin enviar nada a internet) ----------
+$('#ia-generar').addEventListener('click', async () => {
+  const est = $('#ia-estado'), btn = $('#ia-generar');
+  const p = perfilPorId(perfilNuevo) || {};
+  const tema = [$('#titulo').value.trim(), $('#texto').value.trim()].filter(Boolean).join('\n');
+  const url = $('#url').value.trim();
+  if (!tema && !url && !archivoSubido) { est.textContent = 'Escribí arriba de qué trata el video (en el título o el texto) y probá de nuevo.'; return; }
+  if (typeof LanguageModel === 'undefined') {
+    est.textContent = 'Este Chrome no tiene la IA del navegador. Hace falta Chrome 138 o más nuevo con la IA integrada activada.'; return;
+  }
+  btn.disabled = true;
+  try {
+    const opc = { expectedInputs: [{ type: 'text', languages: ['es'] }], expectedOutputs: [{ type: 'text', languages: ['es'] }] };
+    const disp = await LanguageModel.availability(opc);
+    if (disp === 'unavailable') { est.textContent = 'La IA del navegador no está disponible en esta computadora.'; return; }
+    est.textContent = disp === 'available' ? 'Escribiendo…' : 'Descargando la IA del navegador (una sola vez)…';
+    const sesion = await LanguageModel.create({
+      ...opc,
+      monitor(m) { m.addEventListener('downloadprogress', (e) => { est.textContent = 'Descargando la IA del navegador: ' + Math.round(e.loaded * 100) + ' %'; }); },
+      initialPrompts: [{ role: 'system', content: 'Sos quien redacta las publicaciones de videos en redes sociales. Escribís en castellano rioplatense, sin inventar datos que no estén en lo que te dan. Respondés solo con JSON.' }],
+    });
+    const consulta = [
+      'Redactá el título y el texto de la publicación de un video.',
+      p.instr_titulo ? 'Instrucciones para el título: ' + p.instr_titulo : 'Título: corto y claro.',
+      p.instr_texto ? 'Instrucciones para el texto: ' + p.instr_texto : 'Texto: breve y claro.',
+      'No incluyas hashtags (se agregan aparte).',
+      tema ? 'De qué trata el video, o ideas que escribió la persona:\n' + tema : '',
+      url ? 'Enlace del video: ' + url : '',
+    ].filter(Boolean).join('\n\n');
+    const esquema = { type: 'object', properties: { titulo: { type: 'string' }, texto: { type: 'string' } }, required: ['titulo', 'texto'] };
+    const crudo = await sesion.prompt(consulta, { responseConstraint: esquema });
+    sesion.destroy();
+    let r; try { r = JSON.parse(crudo); } catch { const m = crudo.match(/\{[\s\S]*\}/); r = m ? JSON.parse(m[0]) : null; }
+    if (!r || !r.titulo) throw new Error('La IA no devolvió un resultado que se pueda usar.');
+    $('#titulo').value = String(r.titulo).slice(0, 100);
+    $('#texto').value = String(r.texto || '');
+    est.textContent = 'Listo. Revisalo y cambiá lo que quieras antes de pasar el video.';
+  } catch (err) { est.textContent = 'No se pudo escribir con la IA: ' + err.message; }
+  finally { btn.disabled = false; }
+});

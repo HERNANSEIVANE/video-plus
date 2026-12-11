@@ -76,11 +76,11 @@ def _escribir(ruta, datos):
 # ============================== Configuración y perfiles ==============================
 
 def perfil_nuevo(nombre, base=None):
-    p = {'id': secrets.token_hex(4), 'nombre': nombre, 'logo': dict(LOGO_DEF), 'hashtags': '',
+    p = {'id': secrets.token_hex(4), 'nombre': nombre, 'logo': dict(LOGO_DEF), 'hashtags': '', 'instr_titulo': '', 'instr_texto': '',
          'por_red': por_red_def(), 'cuentas': {b: {} for b in BLOQUES}}
     if base:  # duplicar: copia la apariencia y los valores por red, no las apps ni las cuentas
-        for k in ('logo', 'hashtags', 'por_red'):
-            p[k] = json.loads(json.dumps(base.get(k)))
+        for k in ('logo', 'hashtags', 'por_red', 'instr_titulo', 'instr_texto'):
+            p[k] = json.loads(json.dumps(base.get(k) if base.get(k) is not None else ''))
     return p
 
 
@@ -355,6 +355,7 @@ def vista_cfg(c):
         out['perfiles'].append({
             'id': p['id'], 'nombre': p['nombre'], 'logo': p['logo'], 'hay_logo': os.path.exists(logo_de(p['id'])),
             'hashtags': p.get('hashtags', ''), 'por_red': p['por_red'],
+            'instr_titulo': p.get('instr_titulo', ''), 'instr_texto': p.get('instr_texto', ''),
             'app_propia': {b: app_propia(p, b) for b in BLOQUES},
             'hay_app': {b: all(bloque(c, p, b).get(k) for k in redes.CLAVES_APP[b]) for b in BLOQUES},
             'cuentas': {b: _sin_secretos(p['cuentas'][b]) for b in BLOQUES},
@@ -779,6 +780,9 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
                             p['logo'][k] = max(lo, min(hi, int(lg[k])))
                 if 'hashtags' in d:
                     p['hashtags'] = str(d['hashtags'])[:1000]
+                for k in ('instr_titulo', 'instr_texto'):
+                    if k in d:
+                        p[k] = str(d[k])[:3000]
                 for r, v in (d.get('por_red') or {}).items():
                     if r not in REDES or not isinstance(v, dict):
                         continue
