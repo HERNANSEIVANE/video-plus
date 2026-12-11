@@ -563,8 +563,8 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
                                         f'<p>Falta configurar la app de {self.NOMBRE_BLOQUE[b]} en Ajustes (se hace una sola vez).</p>',
                                         self.url_siguiente(pid, cola))
         base = self.base_publica()
-        if b == 'tiktok' and base.startswith('http://') and c.get('direccion_publica'):
-            base = c['direccion_publica'].rstrip('/')  # TikTok solo acepta direcciones de vuelta https (Cloudflare)
+        if b in ('tiktok', 'meta') and base.startswith('http://') and c.get('direccion_publica'):
+            base = c['direccion_publica'].rstrip('/')  # TikTok y Meta solo aceptan direcciones de vuelta https (Cloudflare)
         redirect = base + '/oauth/vuelta/' + b
         state = secrets.token_urlsafe(24)
         verificador = hashlib.sha256((state + SECRETO_LOCAL).encode()).hexdigest()
