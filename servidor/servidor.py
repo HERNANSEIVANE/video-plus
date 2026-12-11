@@ -683,7 +683,7 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         rs = [r for r in d.get('redes') or [] if r in REDES]
         if not rs:
             return self.json(400, {'error': 'Elegí al menos una red.'})
-        if not d.get('derechos'):
+        if not d.get('derechos') and not d.get('previa'):
             return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
         pedidos = d.get('formatos') if isinstance(d.get('formatos'), dict) else {}
         d['formatos'] = {r: pedidos.get(r) if pedidos.get(r) in proceso.FORMATOS else p['por_red'][r]['formato']
@@ -693,7 +693,7 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
              'nombre_archivo': d.get('nombre_archivo', ''), 'perfil': p['id'], 'perfil_nombre': p['nombre'],
              'estado': 'en_cola', 'error': '',
              'opciones': {k: d.get(k) for k in ('formatos', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar',
-                                                  'transcribir', 'usar_original')},
+                                                  'transcribir', 'usar_original', 'derechos')},
              'redes': {r: {'estado': 'pendiente'} for r in rs}}
         with candado:
             ts = _leer(TRABAJOS, [])
@@ -718,6 +718,12 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         if que == 'aprobar':
             if t['estado'] != 'para_revisar':
                 return self.json(400, {'error': 'No está esperando aprobación.'})
+            d = self.cuerpo_json()
+            if not t['opciones'].get('derechos'):
+                if not d.get('derechos'):
+                    return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
+                t['opciones']['derechos'] = True
+                actualizar(tid, opciones=t['opciones'])
             actualizar(tid, aprobado=True, estado='en_cola')
             cola.put(tid)
             return self.json(200, {'ok': True})

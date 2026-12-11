@@ -51,8 +51,10 @@
     <div class="tres">
       <label>Desde (segundos)<input id="inicio" type="number" min="0" step="0.5" placeholder="0"></label>
       <label>Hasta (segundos)<input id="fin" type="number" min="0" step="0.5" placeholder="hasta el final"></label>
-      <label class="check logo-check"><input id="logo" type="checkbox"> <img id="logo-mini" alt=""> <span id="logo-texto">Poner el logo</span></label>
     </div>
+    <p id="logo-aviso" class="sub"></p>
+    <div class="fila"><button id="previa" class="sec">Procesar y ver previsualización</button>
+      <small>Procesa el video con estos tiempos y el logo del perfil, y lo ves antes de publicar.</small></div>
   </div>
 
   <div class="tarjeta">
@@ -77,8 +79,7 @@
     <div class="redes" id="redes-elegir"></div>
     <label class="check"><input id="revisar" type="checkbox"> Revisar el video antes de publicar</label>
     <label class="check"><input id="derechos" type="checkbox"> Tengo derechos o permiso del autor para usar y republicar este video.</label>
-    <div class="fila"><button id="previa" class="sec">Procesar y ver previsualización</button>
-      <button id="enviar" class="principal">Pasar video</button></div>
+    <button id="enviar" class="principal">Pasar video</button>
     <p id="msg-nuevo" class="msg"></p>
   </div>
 </section>

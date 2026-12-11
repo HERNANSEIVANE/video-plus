@@ -116,12 +116,8 @@ function dibujarNuevo() {
     firmaRedes = JSON.stringify([p.id, p.nombre, p.conectadas, false]);
   }
   $('#hash-perfil').textContent = p.hashtags || '(el perfil no tiene hashtags)';
-  $('#logo').disabled = !p.hay_logo;
-  $('#logo-mini').style.display = p.hay_logo ? 'inline-block' : 'none';
-  if (p.hay_logo) $('#logo-mini').src = urlLogo(p);
-  $('#logo-texto').textContent = p.hay_logo ? `Poner el logo de ${p.nombre}` : `${p.nombre} no tiene logo (se carga en Perfiles)`;
+  $('#logo-aviso').textContent = p.hay_logo ? `Se le pone el logo de ${p.nombre} (ubicación y tamaño en Perfiles).` : `${p.nombre} no tiene logo: se carga en Perfiles.`;
   if (nuevo) {
-    $('#logo').checked = p.hay_logo;
     aplicadoPara = p.id;
   }
 }
@@ -160,6 +156,16 @@ $('#archivo').addEventListener('change', async (ev) => {
 });
 $('#url').addEventListener('input', () => { if ($('#url').value) { archivoSubido = null; $('#archivo').value = ''; $('#estado-subida').textContent = 'Hasta 1,5 GB.'; } });
 
+// Redes del pedido. Para la previsualización no hace falta haber elegido: se usan las marcadas del perfil o la primera conectada.
+function redesDe(soloPrevia) {
+  const marcadas = $$('#redes-elegir input:checked').map((i) => i.value);
+  if (marcadas.length || !soloPrevia) return marcadas;
+  const p = perfilPorId(perfilNuevo) || {};
+  const conectadas = Object.keys(RED).filter((r) => (p.conectadas[r] || {}).ok);
+  const delPerfil = conectadas.filter((r) => p.por_red[r].marcada);
+  return delPerfil.length ? delPerfil : conectadas.slice(0, 1);
+}
+
 async function enviarVideo(soloPrevia) {
   const msg = $('#msg-nuevo');
   msg.className = 'msg'; msg.textContent = '';
@@ -168,8 +174,9 @@ async function enviarVideo(soloPrevia) {
     url: $('#url').value.trim(), archivo: archivoSubido?.archivo || '', nombre_archivo: archivoSubido?.nombre || '',
     formatos: Object.fromEntries($$('#redes-elegir select[data-formato]').map((s) => [s.dataset.formato, s.value])),
     inicio: parseFloat($('#inicio').value) || 0, fin: parseFloat($('#fin').value) || 0,
-    logo: $('#logo').checked && !$('#logo').disabled, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: (perfilPorId(perfilNuevo) || {}).hashtags || '',
-    redes: $$('#redes-elegir input:checked').map((i) => i.value),
+    logo: !!(perfilPorId(perfilNuevo) || {}).hay_logo, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: (perfilPorId(perfilNuevo) || {}).hashtags || '',
+    redes: redesDe(soloPrevia),
+    previa: !!soloPrevia,
     revisar: soloPrevia || $('#revisar').checked, derechos: $('#derechos').checked,
     transcribir: $('#op-transcribir').checked, usar_original: $('#op-original').checked,
   };
@@ -219,6 +226,7 @@ function dibujarLista() {
         <div><label>Título<input data-c="titulo" data-id="${t.id}" value="${esc(o.titulo || t.titulo_fuente || '')}"></label>
         <label>Texto<textarea data-c="texto" data-id="${t.id}" rows="5">${esc(o.texto || t.texto_fuente || '')}</textarea></label>
         <label>Hashtags (los del perfil, podés cambiarlos)<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label>
+        ${o.derechos ? '' : `<label class="check"><input type="checkbox" data-der="${t.id}"> Tengo derechos o permiso del autor para usar y republicar este video.</label>`}
         <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con la IA del navegador</button>
           <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
           <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label>
@@ -261,7 +269,8 @@ $('#lista').addEventListener('click', async (e) => {
       $$(`[data-id="${b.dataset.id}"][data-c]`).forEach((i) => datos[i.dataset.c] = i.value);
       await api(`/api/trabajo/${b.dataset.id}/texto`, datos);
     }
-    await api(`/api/trabajo/${b.dataset.id}/${a}`, {});
+    const der = $(`[data-der="${b.dataset.id}"]`);
+    await api(`/api/trabajo/${b.dataset.id}/${a}`, a === 'aprobar' ? { derechos: !!(der && der.checked) } : {});
     editando = false;
     cargar();
   } catch (err) { toast(err.message); b.disabled = false; }
