@@ -197,6 +197,48 @@ $('#enviar').addEventListener('click', () => enviarVideo(false));
 $('#previa').addEventListener('click', () => enviarVideo(true));
 
 // ====================== PUBLICACIONES ======================
+const RED_TOPE = { x: 280, instagram: 2200, tiktok: 2200, linkedin: 3000, facebook: 60000, youtube: 4900 }; // largo máximo del texto
+const LIM_TAGS = { instagram: 30, facebook: 30, youtube: 15, tiktok: 5 }; // máximo de hashtags de cada red
+const pestana = {};   // pestaña activa de cada publicación en revisión ("todas" o una red)
+const estiloIA = {};  // estilo de la IA (el perfil cuyas instrucciones se usan) elegido en cada publicación
+const comunDe = (t, campo) => (t.opciones[campo] || (campo === 'titulo' ? t.titulo_fuente : campo === 'texto' ? t.texto_fuente : '') || '');
+const pestanaDe = (t) => (['todas', ...Object.keys(t.redes)].includes(pestana[t.id]) ? pestana[t.id] : 'todas');
+function valorDe(t, red, campo) {
+  const ov = red && red !== 'todas' ? ((t.opciones.por_red || {})[red] || {}) : {};
+  if (campo === 'hashtags') return 'hashtags' in ov ? ov.hashtags : (t.opciones.hashtags || '');
+  return ov[campo] || comunDe(t, campo);
+}
+const listaTags = (s) => (s || '').split(/[\s,]+/).map((h) => h.replace(/^#+/, '')).filter(Boolean).map((h) => '#' + h);
+
+function editorTextos(t) {
+  const o = t.opciones, act = pestanaDe(t), todas = act === 'todas', lim = LIM_TAGS[act];
+  const tags = listaTags(valorDe(t, act, 'hashtags'));
+  const estilo = estiloIA[t.id] || t.perfil;
+  const conEstilo = perfiles().filter((p) => p.instr_titulo || p.instr_texto || p.id === t.perfil);
+  const texto = valorDe(t, act, 'texto');
+  return `<div class="pestanas">${['todas', ...Object.keys(t.redes)].map((x) =>
+      `<button type="button" class="${x === act ? 'on' : ''}" data-pest="${x}" data-id="${t.id}">${x === 'todas' ? 'Para todas' : RED[x]}</button>`).join('')}</div>
+    ${todas ? '' : `<p class="sub">Texto propio de ${RED[act]}. Si lo dejás igual que "Para todas", sigue a ese.</p>`}
+    <label>Título <small>(YouTube, Facebook y LinkedIn)</small><input data-c="titulo" data-r="${act}" data-id="${t.id}" value="${esc(valorDe(t, act, 'titulo'))}"></label>
+    <label>Texto <small data-cuenta="${t.id}">${texto.length} caracteres${RED_TOPE[act] ? ' · máximo ' + RED_TOPE[act] + ' en ' + RED[act] : ''}</small>
+      <textarea data-c="texto" data-r="${act}" data-id="${t.id}" rows="7">${esc(texto)}</textarea></label>
+    <div class="et-tags"><span class="rotulo">Hashtags ${lim ? `<small>(máximo ${lim} en ${RED[act]})</small>` : ''}</span>
+      <div class="chips-tags" data-tags="${act}" data-id="${t.id}">${tags.map((h) => `<span class="chip">${esc(h)}<button type="button" data-quitar="${esc(h)}" data-id="${t.id}" data-r="${act}" aria-label="Quitar ${esc(h)}">×</button></span>`).join('')}
+        <input data-nuevo-tag data-id="${t.id}" data-r="${act}" placeholder="Escribí un hashtag y pulsá Enter"></div>
+      ${todas ? `<div class="fila"><button type="button" class="sec" data-aplicar="${t.id}">Aplicar a todas las redes</button>
+        <small>Todas usan estos hashtags, respetando el máximo de cada red (Instagram y Facebook 30, YouTube 15, TikTok 5).</small></div>` : ''}</div>
+    ${o.derechos ? '' : `<label class="check"><input type="checkbox" data-der="${t.id}"> Tengo derechos o permiso del autor para usar y republicar este video.</label>`}
+    <div class="ia-fila"><label>Estilo de la IA <select data-estilo="${t.id}">${conEstilo.map((p) => `<option value="${p.id}" ${p.id === estilo ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+      <small>Se usa al pulsar "Generar de nuevo con IA" y "Mejorar con IA". Son las instrucciones de ese perfil.</small></div>
+    <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}" data-modo="gen">Generar de nuevo con IA</button>
+      <button type="button" class="sec" data-ia="${t.id}" data-modo="mej">Mejorar con IA</button>
+      <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
+      <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label></div>
+    <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small>
+    ${t.titulo_fuente || t.texto_fuente ? `<details><summary>Título y descripción originales</summary><p><b>${esc(t.titulo_fuente || '')}</b></p><p class="det" style="white-space:pre-wrap">${esc(t.texto_fuente || '')}</p></details>` : ''}
+    ${t.transcripcion ? `<details><summary>Transcripción del video</summary><p class="det" style="white-space:pre-wrap">${esc(t.transcripcion)}</p></details>` : ''}`;
+}
+
 const marcasLista = {}; // casillas de las tarjetas (derechos, qué usa la IA): sobreviven a que la lista se redibuje sola
 $('#lista').addEventListener('change', (e) => {
   const el = e.target;
@@ -235,16 +277,7 @@ function dibujarLista() {
     if (t.estado === 'para_revisar') {
       revision = `<div class="revision"><div class="videos">${distintos.map((f) => `<figure><video src="${urlVideo(f)}" controls preload="metadata"></video>
         <figcaption>${NOMBRE_FORMATO[f] || f}: ${Object.keys(fs).filter((r) => fs[r] === f).map((r) => RED[r]).join(', ')}</figcaption></figure>`).join('')}</div>
-        <div><label>Título<input data-c="titulo" data-id="${t.id}" value="${esc(o.titulo || t.titulo_fuente || '')}"></label>
-        <label>Texto<textarea data-c="texto" data-id="${t.id}" rows="5">${esc(o.texto || t.texto_fuente || '')}</textarea></label>
-        <label>Hashtags (los del perfil, podés cambiarlos)<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label>
-        ${o.derechos ? '' : `<label class="check"><input type="checkbox" data-der="${t.id}"> Tengo derechos o permiso del autor para usar y republicar este video.</label>`}
-        <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con IA</button>
-          <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
-          <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label>
-          <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small></div>
-        ${t.titulo_fuente || t.texto_fuente ? `<details><summary>Título y descripción originales</summary><p><b>${esc(t.titulo_fuente || '')}</b></p><p class="det" style="white-space:pre-wrap">${esc(t.texto_fuente || '')}</p></details>` : ''}
-        ${t.transcripcion ? `<details><summary>Transcripción del video</summary><p class="det" style="white-space:pre-wrap">${esc(t.transcripcion)}</p></details>` : ''}</div></div>`;
+        <div>${editorTextos(t)}</div></div>`;
     }
     const puedeVer = ['publicando', 'listo', 'parcial'].includes(t.estado) || (t.estado === 'error' && info);
     const acciones = [
@@ -263,13 +296,63 @@ function dibujarLista() {
 }
 $('#filtro-perfil').addEventListener('change', dibujarLista);
 
-$('#lista').addEventListener('focusin', (e) => { if (e.target.dataset.c) editando = true; });
+$('#lista').addEventListener('focusin', (e) => { if (e.target.dataset.c || e.target.matches('[data-nuevo-tag]')) editando = true; });
+
+// Guarda un campo del editor: en "Para todas" es el valor común; en una red, su valor propio (o ninguno si queda igual al común).
+async function guardarCampo(el) {
+  const id = el.dataset.id, campo = el.dataset.c, red = el.dataset.r || 'todas';
+  const t = estado.trabajos.find((x) => x.id === id);
+  if (!t) return;
+  const cuerpo = red === 'todas' ? { [campo]: el.value }
+    : { por_red: { [red]: { [campo]: el.value.trim() === comunDe(t, campo).trim() ? null : el.value } } };
+  await api(`/api/trabajo/${id}/texto`, cuerpo);
+}
 $('#lista').addEventListener('focusout', async (e) => {
   const el = e.target;
+  if (el.matches('[data-nuevo-tag]')) { editando = false; return; }
   if (!el.dataset.c) return;
   editando = false;
-  try { await api(`/api/trabajo/${el.dataset.id}/texto`, { [el.dataset.c]: el.value }); } catch (err) { toast(err.message); }
+  try { await guardarCampo(el); await cargar(); } catch (err) { toast(err.message); }
 });
+$('#lista').addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.matches('textarea[data-c="texto"]')) {
+    const c = $(`[data-cuenta="${el.dataset.id}"]`), r = el.dataset.r;
+    if (c) c.textContent = `${el.value.length} caracteres${RED_TOPE[r] ? ' · máximo ' + RED_TOPE[r] + ' en ' + RED[r] : ''}`;
+  }
+});
+
+async function guardarTags(id, red, lista) {
+  const s = lista.join(' ');
+  await api(`/api/trabajo/${id}/texto`, red === 'todas' ? { hashtags: s } : { por_red: { [red]: { hashtags: s } } });
+  editando = false; await cargar();
+}
+$('#lista').addEventListener('keydown', async (e) => {
+  const el = e.target;
+  if (!el.matches('[data-nuevo-tag]') || !['Enter', ',', ' '].includes(e.key)) return;
+  e.preventDefault();
+  const nuevo = listaTags(el.value);
+  if (!nuevo.length) return;
+  const t = estado.trabajos.find((x) => x.id === el.dataset.id);
+  const lista = [...new Set([...listaTags(valorDe(t, el.dataset.r, 'hashtags')), ...nuevo])];
+  try { await guardarTags(t.id, el.dataset.r, lista); } catch (err) { toast(err.message); }
+});
+$('#lista').addEventListener('click', async (e) => {
+  const q = e.target.closest('button[data-quitar]');
+  if (q) {
+    const t = estado.trabajos.find((x) => x.id === q.dataset.id);
+    try { await guardarTags(t.id, q.dataset.r, listaTags(valorDe(t, q.dataset.r, 'hashtags')).filter((h) => h !== q.dataset.quitar)); } catch (err) { toast(err.message); }
+    return;
+  }
+  const pe = e.target.closest('button[data-pest]');
+  if (pe) { pestana[pe.dataset.id] = pe.dataset.pest; dibujarLista(); return; }
+  const ap = e.target.closest('button[data-aplicar]');
+  if (ap) {
+    try { await api(`/api/trabajo/${ap.dataset.aplicar}/texto`, { limpiar_por_red: ['hashtags'] }); toast('Todas las redes usan estos hashtags.'); await cargar(); } catch (err) { toast(err.message); }
+  }
+});
+$('#lista').addEventListener('change', (e) => { if (e.target.dataset.estilo) estiloIA[e.target.dataset.estilo] = e.target.value; });
+
 $('#lista').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
@@ -278,9 +361,7 @@ $('#lista').addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     if (a === 'aprobar') { // guardar lo que esté escrito antes de aprobar
-      const datos = {};
-      $$(`[data-id="${b.dataset.id}"][data-c]`).forEach((i) => datos[i.dataset.c] = i.value);
-      await api(`/api/trabajo/${b.dataset.id}/texto`, datos);
+      for (const campo of $$(`[data-id="${b.dataset.id}"][data-c]`)) await guardarCampo(campo);
     }
     const der = $(`[data-der="${b.dataset.id}"]`);
     await api(`/api/trabajo/${b.dataset.id}/${a}`, a === 'aprobar' ? { derechos: !!(der && der.checked) } : {});
@@ -683,7 +764,7 @@ async function redactar(pedido, datosChrome, aviso) {
   aviso('Escribiendo con la IA de esta computadora… puede tardar uno o dos minutos.');
   try { return await api('/api/redactar', pedido); }
   catch (e) {
-    if (/Ollama/.test(e.message) && typeof LanguageModel !== 'undefined') { aviso('Sin la IA de esta computadora; uso la de Chrome (escribe peor).'); return redactarConIA(datosChrome, aviso); }
+    if (/Ollama/.test(e.message) && datosChrome && typeof LanguageModel !== 'undefined') { aviso('Sin la IA de esta computadora; uso la de Chrome (escribe peor).'); return redactarConIA(datosChrome, aviso); }
     throw e;
   }
 }
@@ -712,25 +793,28 @@ $('#ia-generar').addEventListener('click', async () => {
   finally { btn.disabled = false; }
 });
 
-// En la previsualización: ya hay transcripción y datos originales del video.
+// En la previsualización: ya hay transcripción y datos originales del video. Actúa sobre la pestaña activa.
 $('#lista').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-ia]');
   if (!b) return;
-  const id = b.dataset.ia, t = estado.trabajos.find((x) => x.id === id);
+  const id = b.dataset.ia, mejorar = b.dataset.modo === 'mej', t = estado.trabajos.find((x) => x.id === id);
   if (!t) return;
-  const est = $(`[data-iaest="${id}"]`);
+  const est = $(`[data-iaest="${id}"]`), act = pestanaDe(t);
   const usarT = $(`[data-iat="${id}"]`).checked, usarO = $(`[data-iao="${id}"]`).checked;
-  const perfil = perfilPorId(t.perfil) || {};
+  const estilo = ($(`[data-estilo="${id}"]`) || {}).value || t.perfil;
+  const campoT = $(`[data-c="titulo"][data-id="${id}"]`), campoX = $(`[data-c="texto"][data-id="${id}"]`);
   b.disabled = true; editando = true;
   try {
-    const r = await redactar({ perfil: t.perfil, trabajo: id, usar_transcripcion: usarT, usar_original: usarO }, {
-      perfil, transcripcion: usarT ? t.transcripcion : '',
+    const pedido = { perfil: estilo, trabajo: id, usar_transcripcion: usarT, usar_original: usarO, red: act === 'todas' ? '' : act,
+      modo: mejorar ? 'mejorar' : 'generar', titulo_actual: campoT.value, texto_actual: campoX.value };
+    const r = await redactar(pedido, mejorar ? null : {
+      perfil: perfilPorId(estilo) || {}, transcripcion: usarT ? t.transcripcion : '',
       original: usarO ? { titulo: t.titulo_fuente, descripcion: t.texto_fuente } : null, url: t.url,
     }, (x) => { est.textContent = x; });
-    $(`[data-c="titulo"][data-id="${id}"]`).value = r.titulo;
-    $(`[data-c="texto"][data-id="${id}"]`).value = r.texto;
-    await api(`/api/trabajo/${id}/texto`, { titulo: r.titulo, texto: r.texto });
+    campoT.value = r.titulo || campoT.value; campoX.value = r.texto;
+    await guardarCampo(campoT); await guardarCampo(campoX);
     est.textContent = 'Listo. Revisalo y cambiá lo que quieras.';
+    await cargar();
   } catch (err) { est.textContent = 'No se pudo escribir con la IA: ' + err.message; }
   finally { b.disabled = false; editando = false; }
 });

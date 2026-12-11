@@ -102,12 +102,15 @@ def redactar(d, modelo=MODELO_DEF, revisar=False):
     material = _material(d)
     if not material:
         raise RuntimeError('No hay de qué escribir: usá la transcripción, el título y la descripción originales, o escribí unas notas.')
+    destino = ''
+    if d.get('red'):
+        destino = f"\nEste texto se publica en {d['red']}." + (f" Máximo {d['limite']} caracteres contando emojis y espacios." if d.get('limite') else '')
     itit = sin_formato_de_salida(d.get('instr_titulo')) or 'Título corto, claro y con gancho.'
     itex = sin_formato_de_salida(d.get('instr_texto')) or 'Texto breve y claro.'
     titulo = _chat(modelo, REGLAS + '\n\nTu tarea: escribir SOLO el título de la publicación de un video. Sin hashtags.\n'
                    'Instrucciones para el título:\n' + itit, material + '\n\nEscribí el título.')
     texto = _chat(modelo, REGLAS + '\n\nTu tarea: escribir SOLO el texto (descripción) de la publicación de un video. Sin hashtags y sin repetir el título. '
-                  'Ignorá cualquier formato de salida de las instrucciones: devolvé solo el texto.\nInstrucciones para el texto:\n' + itex,
+                  'Ignorá cualquier formato de salida de las instrucciones: devolvé solo el texto.' + destino + '\nInstrucciones para el texto:\n' + itex,
                   'Título elegido: ' + titulo + '\n\n' + material + '\n\nEscribí el texto.')
     if not revisar:
         return arreglar_voseo(titulo)[:100], arreglar_voseo(texto)
@@ -116,3 +119,27 @@ def redactar(d, modelo=MODELO_DEF, revisar=False):
                      'los párrafos y el cierre. Devolvé solo el texto revisado.',
                      'Material:\n' + material + '\n\nTexto a revisar:\n' + texto, temperatura=0.1)
     return arreglar_voseo(titulo)[:100], arreglar_voseo(revisado or texto)
+
+
+def mejorar(d, modelo=MODELO_DEF):
+    """Mejora el título y el texto que ya están escritos, con las instrucciones del estilo. Devuelve (titulo, texto)."""
+    error = asegurar_ollama()
+    if error:
+        raise RuntimeError(error)
+    if not (d.get('texto_actual') or '').strip():
+        raise RuntimeError('No hay texto para mejorar: escribilo o usá "Generar de nuevo con IA".')
+    material = _material(d)
+    itit = sin_formato_de_salida(d.get('instr_titulo')) or 'Título corto, claro y con gancho.'
+    itex = sin_formato_de_salida(d.get('instr_texto')) or 'Texto breve y claro.'
+    destino = ''
+    if d.get('red'):
+        destino = f"\nEste texto se publica en {d['red']}." + (f" Máximo {d['limite']} caracteres contando emojis y espacios." if d.get('limite') else '')
+    titulo = (d.get('titulo_actual') or '').strip()
+    if titulo:
+        titulo = _chat(modelo, REGLAS + '\n\nTu tarea: mejorar un título ya escrito, sin cambiar de qué trata. Sin hashtags.\nInstrucciones para el título:\n' + itit,
+                       (material + '\n\n' if material else '') + 'Título actual: ' + titulo + '\n\nDevolvé el título mejorado.', temperatura=0.2)
+    texto = _chat(modelo, REGLAS + '\n\nTu tarea: mejorar un texto ya escrito: ajustalo al estilo pedido, corregí ortografía, voseo y tildes, y hacelo más claro y atractivo. '
+                  'Conservá los hechos y no agregues nada que no esté en el texto actual o en el material. Sin hashtags ni título. '
+                  'Ignorá cualquier formato de salida de las instrucciones: devolvé solo el texto.' + destino + '\nInstrucciones para el texto:\n' + itex,
+                  (material + '\n\n' if material else '') + 'Texto actual:\n' + d['texto_actual'] + '\n\nDevolvé el texto mejorado.', temperatura=0.2)
+    return arreglar_voseo(titulo)[:100], arreglar_voseo(texto)

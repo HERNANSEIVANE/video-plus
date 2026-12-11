@@ -154,3 +154,12 @@ button.enlace { background:none; border:none; color:var(--gris); text-decoration
 .ia-fila small { color:#667; flex:1; min-width:220px; }
 .hash-perfil { margin:12px 0 4px; }
 .hash-perfil b { font-weight:600; }
+
+.pestanas { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid #e3e6ee; margin:6px 0 12px; }
+.pestanas button { background:none; border:0; border-bottom:3px solid transparent; padding:8px 12px; font-weight:600; color:#667; cursor:pointer; border-radius:0; }
+.pestanas button.on { color:#1d2433; border-bottom-color:#f5b400; }
+.chips-tags { display:flex; flex-wrap:wrap; gap:6px; align-items:center; border:1px solid #d5d9e4; border-radius:10px; padding:8px; background:#fff; }
+.chips-tags input { flex:1; min-width:200px; border:0 !important; outline:0; box-shadow:none !important; padding:6px; }
+.chip { display:inline-flex; align-items:center; gap:4px; background:#fdf0c2; border-radius:999px; padding:4px 6px 4px 10px; font-size:13px; font-weight:600; }
+.chip button { background:none; border:0; cursor:pointer; padding:0 4px; color:#6b5500; font-size:15px; line-height:1; }
+.et-tags .rotulo { display:block; font-weight:600; margin:10px 0 4px; }

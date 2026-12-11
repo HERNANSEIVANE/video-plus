@@ -90,3 +90,5 @@ Cada perfil guarda sus instrucciones para el título y para el texto. El botón 
 Instalación del motor: `winget install Ollama.Ollama`, variable de usuario `OLLAMA_LLM_LIBRARY=cpu` (si la placa de video es chica) y `ollama pull qwen2.5:14b-instruct`.
 
 En la pantalla Nuevo, "Procesar y ver previsualización" descarga el video, saca la transcripción del audio (faster-whisper, en la computadora) y lo deja en Publicaciones para revisar. Ahí la IA del navegador puede escribir el título y el texto con la transcripción, el título y la descripción originales del video (cada uno es opcional) y las instrucciones del perfil.
+
+En la previsualización hay una pestaña "Para todas" y una por red: cada red puede tener su propio título, texto y hashtags (Instagram y Facebook 30, YouTube 15, TikTok 5 como máximo). "Aplicar a todas las redes" hace que todas usen los mismos hashtags. "Generar de nuevo con IA" y "Mejorar con IA" actúan sobre la pestaña activa; el "Estilo de la IA" elige de qué perfil se toman las instrucciones.

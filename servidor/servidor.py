@@ -210,11 +210,20 @@ def buscar(tid):
             return t
 
 
-def armar_texto(t):
+LIMITE_TAGS = {'instagram': 30, 'facebook': 30, 'youtube': 15, 'tiktok': 5}  # máximo de hashtags de cada red
+
+
+def armar_texto(t, red=None):
+    """Título, texto y hashtags de la publicación; si esa red tiene los suyos, usa los suyos."""
     o = t['opciones']
-    texto = (o.get('texto') or '').strip() or t.get('texto_fuente', '') or t.get('titulo_fuente', '')
-    tags = ' '.join(('#' + h.lstrip('#')) for h in re.split(r'[\s,]+', o.get('hashtags') or '') if h.strip('#'))
-    titulo = (o.get('titulo') or '').strip() or t.get('titulo_fuente', '') or (texto.split('\n')[0][:90] if texto else 'Video')
+    ov = ((o.get('por_red') or {}).get(red) or {}) if red else {}
+    texto = (ov.get('texto') or '').strip() or (o.get('texto') or '').strip() or t.get('texto_fuente', '') or t.get('titulo_fuente', '')
+    crudo = ov['hashtags'] if 'hashtags' in ov else (o.get('hashtags') or '')
+    lista = [('#' + h.lstrip('#')) for h in re.split(r'[\s,]+', crudo or '') if h.strip('#')]
+    if red in LIMITE_TAGS:
+        lista = lista[:LIMITE_TAGS[red]]
+    tags = ' '.join(lista)
+    titulo = (ov.get('titulo') or '').strip() or (o.get('titulo') or '').strip() or t.get('titulo_fuente', '') or (texto.split('\n')[0][:90] if texto else 'Video')
     return titulo, texto, tags
 
 
@@ -317,7 +326,8 @@ def publicar_todas(tid):
                 if not os.path.exists(ruta):
                     proceso.acortar(final, ruta, redes.TOPE[red])
                 nota_corte = f'Se subieron solo los primeros {redes.TOPE[red]} s (tope de {NOMBRE_RED[red]}). '
-            res = redes.PUBLICAR[red](datos, ruta, titulo, texto_para(red, texto, tags), extra)
+            titulo_r, texto_r, tags_r = armar_texto(buscar(tid), red)
+            res = redes.PUBLICAR[red](datos, ruta, titulo_r, texto_para(red, texto_r, tags_r), extra)
             with candado:  # guardar tokens renovados en la cuenta de ese perfil
                 c2 = cfg()
                 p2 = perfil(c2, p['id'])
@@ -663,8 +673,15 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
                     else:
                         pedido['original_titulo'], pedido['original_descripcion'] = d.get('original_titulo', ''), d.get('original_descripcion', '')
                 pedido['notas'] = (d.get('notas') or '')
+                if d.get('red') in REDES:
+                    pedido['red'] = NOMBRE_RED[d['red']]
+                    pedido['limite'] = redes.TOPE_TEXTO[d['red']]
                 try:
-                    titulo, texto = ia.redactar(pedido, c_modelo_ia())
+                    if d.get('modo') == 'mejorar':
+                        pedido['titulo_actual'], pedido['texto_actual'] = d.get('titulo_actual') or '', d.get('texto_actual') or ''
+                        titulo, texto = ia.mejorar(pedido, c_modelo_ia())
+                    else:
+                        titulo, texto = ia.redactar(pedido, c_modelo_ia())
                 except Exception as e:
                     log('redactar', traceback.format_exc())
                     return self.json(400, {'error': str(e)[:300]})
@@ -740,6 +757,22 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
             for k in ('titulo', 'texto', 'hashtags'):
                 if k in d:
                     o[k] = d[k]
+            pr = d.get('por_red')
+            if isinstance(pr, dict):  # texto propio de una red; null o '' = igual que "para todas"
+                dest = o.setdefault('por_red', {})
+                for rd, vals in pr.items():
+                    if rd not in REDES or not isinstance(vals, dict):
+                        continue
+                    for k in ('titulo', 'texto', 'hashtags'):
+                        if k in vals:
+                            if vals[k] is None or (vals[k] == '' and k != 'hashtags'):
+                                dest.get(rd, {}).pop(k, None)
+                            else:
+                                dest.setdefault(rd, {})[k] = str(vals[k])[:5000]
+            if isinstance(d.get('limpiar_por_red'), list):
+                for rd in (o.get('por_red') or {}).values():
+                    for k in d['limpiar_por_red']:
+                        rd.pop(k, None)
             actualizar(tid, opciones=o)
             return self.json(200, {'ok': True})
         if que == 'aprobar':
