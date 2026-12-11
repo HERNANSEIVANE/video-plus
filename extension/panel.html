@@ -61,9 +61,12 @@
       <input id="titulo" maxlength="100"></label>
     <label>Texto de la publicación <small>Vacío = la descripción del video original.</small>
       <textarea id="texto" rows="4"></textarea></label>
+    <p class="sub">Qué usa la IA para escribir (además de las instrucciones del perfil):</p>
+    <label class="check"><input id="op-transcribir" type="checkbox" checked> La transcripción del video (se saca al procesarlo, en esta computadora)</label>
+    <label class="check"><input id="op-original" type="checkbox" checked> El título y la descripción originales del video</label>
     <div class="ia-fila">
       <button type="button" id="ia-generar" class="sec">Escribir con la IA del navegador</button>
-      <small id="ia-estado">Usa las instrucciones del perfil. Escribí arriba de qué trata el video (en el título o el texto) y la IA lo redacta.</small>
+      <small id="ia-estado">Con la transcripción, usá primero "Procesar y ver previsualización": ahí la IA escribe con lo que se dice en el video.</small>
     </div>
     <p class="hash-perfil">Hashtags del perfil: <b id="hash-perfil">—</b> <small>(se agregan solos; se cambian en Perfiles)</small></p>
     <small>X corta el texto en 280 caracteres. Si el video dura más de 2:20, a X se sube solo el comienzo.</small>
@@ -74,7 +77,8 @@
     <div class="redes" id="redes-elegir"></div>
     <label class="check"><input id="revisar" type="checkbox"> Revisar el video antes de publicar</label>
     <label class="check"><input id="derechos" type="checkbox"> Tengo derechos o permiso del autor para usar y republicar este video.</label>
-    <button id="enviar" class="principal">Pasar video</button>
+    <div class="fila"><button id="previa" class="sec">Procesar y ver previsualización</button>
+      <button id="enviar" class="principal">Pasar video</button></div>
     <p id="msg-nuevo" class="msg"></p>
   </div>
 </section>

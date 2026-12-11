@@ -86,3 +86,5 @@ La app muestra quién entró con el encabezado `Cf-Access-Authenticated-User-Ema
 ## Título y texto con IA del navegador
 
 Cada perfil guarda sus instrucciones para el título y para el texto. Al pasar un video, el botón "Escribir con la IA del navegador" redacta ambos con esas instrucciones usando la IA integrada de Chrome (necesita Chrome 138 o más nuevo con la IA integrada activada; no envía nada a internet). Los hashtags salen directamente del perfil.
+
+En la pantalla Nuevo, "Procesar y ver previsualización" descarga el video, saca la transcripción del audio (faster-whisper, en la computadora) y lo deja en Publicaciones para revisar. Ahí la IA del navegador puede escribir el título y el texto con la transcripción, el título y la descripción originales del video (cada uno es opcional) y las instrucciones del perfil.

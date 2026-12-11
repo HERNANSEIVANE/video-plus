@@ -160,7 +160,7 @@ $('#archivo').addEventListener('change', async (ev) => {
 });
 $('#url').addEventListener('input', () => { if ($('#url').value) { archivoSubido = null; $('#archivo').value = ''; $('#estado-subida').textContent = 'Hasta 1,5 GB.'; } });
 
-$('#enviar').addEventListener('click', async () => {
+async function enviarVideo(soloPrevia) {
   const msg = $('#msg-nuevo');
   msg.className = 'msg'; msg.textContent = '';
   const d = {
@@ -170,20 +170,23 @@ $('#enviar').addEventListener('click', async () => {
     inicio: parseFloat($('#inicio').value) || 0, fin: parseFloat($('#fin').value) || 0,
     logo: $('#logo').checked && !$('#logo').disabled, titulo: $('#titulo').value, texto: $('#texto').value, hashtags: (perfilPorId(perfilNuevo) || {}).hashtags || '',
     redes: $$('#redes-elegir input:checked').map((i) => i.value),
-    revisar: $('#revisar').checked, derechos: $('#derechos').checked,
+    revisar: soloPrevia || $('#revisar').checked, derechos: $('#derechos').checked,
+    transcribir: $('#op-transcribir').checked, usar_original: $('#op-original').checked,
   };
-  $('#enviar').disabled = true;
+  $('#enviar').disabled = true; $('#previa').disabled = true;
   try {
     await api('/api/trabajo', d);
     ['#url', '#inicio', '#fin', '#titulo', '#texto'].forEach((s) => $(s).value = '');
     $('#archivo').value = ''; archivoSubido = null; $('#estado-subida').textContent = 'Hasta 1,5 GB.';
     $('#derechos').checked = false;
-    toast('Video en cola. Lo ves en Publicaciones.');
+    toast(soloPrevia ? 'Procesando. Cuando termine, ves la previsualización en Publicaciones.' : 'Video en cola. Lo ves en Publicaciones.');
     location.hash = '#publicaciones';
     cargar();
   } catch (e) { msg.className = 'msg error'; msg.textContent = e.message; }
-  $('#enviar').disabled = false;
-});
+  $('#enviar').disabled = false; $('#previa').disabled = false;
+}
+$('#enviar').addEventListener('click', () => enviarVideo(false));
+$('#previa').addEventListener('click', () => enviarVideo(true));
 
 // ====================== PUBLICACIONES ======================
 function dibujarLista() {
@@ -215,7 +218,13 @@ function dibujarLista() {
         <figcaption>${NOMBRE_FORMATO[f] || f}: ${Object.keys(fs).filter((r) => fs[r] === f).map((r) => RED[r]).join(', ')}</figcaption></figure>`).join('')}</div>
         <div><label>Título<input data-c="titulo" data-id="${t.id}" value="${esc(o.titulo || t.titulo_fuente || '')}"></label>
         <label>Texto<textarea data-c="texto" data-id="${t.id}" rows="5">${esc(o.texto || t.texto_fuente || '')}</textarea></label>
-        <label>Hashtags<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label></div></div>`;
+        <label>Hashtags (los del perfil, podés cambiarlos)<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label>
+        <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con la IA del navegador</button>
+          <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
+          <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label>
+          <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? 'No se pudo transcribir: ' + esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small></div>
+        ${t.titulo_fuente || t.texto_fuente ? `<details><summary>Título y descripción originales</summary><p><b>${esc(t.titulo_fuente || '')}</b></p><p class="det" style="white-space:pre-wrap">${esc(t.texto_fuente || '')}</p></details>` : ''}
+        ${t.transcripcion ? `<details><summary>Transcripción del video</summary><p class="det" style="white-space:pre-wrap">${esc(t.transcripcion)}</p></details>` : ''}</div></div>`;
     }
     const puedeVer = ['publicando', 'listo', 'parcial'].includes(t.estado) || (t.estado === 'error' && info);
     const acciones = [
@@ -583,42 +592,82 @@ setInterval(() => { if (!document.hidden && location.hash !== '#perfiles' && loc
 
 
 // ---------- Escribir título y texto con la IA del navegador (Gemini Nano, sin enviar nada a internet) ----------
-$('#ia-generar').addEventListener('click', async () => {
-  const est = $('#ia-estado'), btn = $('#ia-generar');
-  const p = perfilPorId(perfilNuevo) || {};
-  const tema = [$('#titulo').value.trim(), $('#texto').value.trim()].filter(Boolean).join('\n');
-  const url = $('#url').value.trim();
-  if (!tema && !url && !archivoSubido) { est.textContent = 'Escribí arriba de qué trata el video (en el título o el texto) y probá de nuevo.'; return; }
-  if (typeof LanguageModel === 'undefined') {
-    est.textContent = 'Este Chrome no tiene la IA del navegador. Hace falta Chrome 138 o más nuevo con la IA integrada activada.'; return;
-  }
-  btn.disabled = true;
+const recortar = (t, n) => (t.length > n ? t.slice(0, n) + '…' : t);
+
+// Devuelve { titulo, texto } o lanza un error con un mensaje en castellano. aviso(texto) muestra el avance.
+async function redactarConIA({ perfil, tema, original, transcripcion, url }, aviso) {
+  if (typeof LanguageModel === 'undefined') throw new Error('Este Chrome no tiene la IA del navegador. Hace falta Chrome 138 o más nuevo con la IA integrada activada.');
+  const opc = { expectedInputs: [{ type: 'text', languages: ['es'] }], expectedOutputs: [{ type: 'text', languages: ['es'] }] };
+  const disp = await LanguageModel.availability(opc);
+  if (disp === 'unavailable') throw new Error('La IA del navegador no está disponible en esta computadora.');
+  aviso(disp === 'available' ? 'Escribiendo…' : 'Descargando la IA del navegador (una sola vez)…');
+  const sesion = await LanguageModel.create({
+    ...opc,
+    monitor(m) { m.addEventListener('downloadprogress', (e) => aviso('Descargando la IA del navegador: ' + Math.round(e.loaded * 100) + ' %')); },
+    initialPrompts: [{ role: 'system', content: 'Sos quien redacta las publicaciones de videos en redes sociales. Escribís en castellano rioplatense y no inventás datos que no estén en lo que te dan. Respondés solo con JSON.' }],
+  });
   try {
-    const opc = { expectedInputs: [{ type: 'text', languages: ['es'] }], expectedOutputs: [{ type: 'text', languages: ['es'] }] };
-    const disp = await LanguageModel.availability(opc);
-    if (disp === 'unavailable') { est.textContent = 'La IA del navegador no está disponible en esta computadora.'; return; }
-    est.textContent = disp === 'available' ? 'Escribiendo…' : 'Descargando la IA del navegador (una sola vez)…';
-    const sesion = await LanguageModel.create({
-      ...opc,
-      monitor(m) { m.addEventListener('downloadprogress', (e) => { est.textContent = 'Descargando la IA del navegador: ' + Math.round(e.loaded * 100) + ' %'; }); },
-      initialPrompts: [{ role: 'system', content: 'Sos quien redacta las publicaciones de videos en redes sociales. Escribís en castellano rioplatense, sin inventar datos que no estén en lo que te dan. Respondés solo con JSON.' }],
-    });
-    const consulta = [
+    const partes = [
       'Redactá el título y el texto de la publicación de un video.',
-      p.instr_titulo ? 'Instrucciones para el título: ' + p.instr_titulo : 'Título: corto y claro.',
-      p.instr_texto ? 'Instrucciones para el texto: ' + p.instr_texto : 'Texto: breve y claro.',
+      perfil.instr_titulo ? 'Instrucciones para el título: ' + perfil.instr_titulo : 'Título: corto y claro.',
+      perfil.instr_texto ? 'Instrucciones para el texto: ' + perfil.instr_texto : 'Texto: breve y claro.',
       'No incluyas hashtags (se agregan aparte).',
-      tema ? 'De qué trata el video, o ideas que escribió la persona:\n' + tema : '',
+      transcripcion ? 'Lo que se dice en el video (transcripción):\n' + recortar(transcripcion, 3500) : '',
+      original && original.titulo ? 'Título original del video: ' + recortar(original.titulo, 200) : '',
+      original && original.descripcion ? 'Descripción original del video:\n' + recortar(original.descripcion, 1200) : '',
+      tema ? 'Ideas o notas de la persona:\n' + recortar(tema, 800) : '',
       url ? 'Enlace del video: ' + url : '',
-    ].filter(Boolean).join('\n\n');
+    ].filter(Boolean);
     const esquema = { type: 'object', properties: { titulo: { type: 'string' }, texto: { type: 'string' } }, required: ['titulo', 'texto'] };
-    const crudo = await sesion.prompt(consulta, { responseConstraint: esquema });
-    sesion.destroy();
+    const crudo = await sesion.prompt(partes.join('\n\n'), { responseConstraint: esquema });
     let r; try { r = JSON.parse(crudo); } catch { const m = crudo.match(/\{[\s\S]*\}/); r = m ? JSON.parse(m[0]) : null; }
     if (!r || !r.titulo) throw new Error('La IA no devolvió un resultado que se pueda usar.');
-    $('#titulo').value = String(r.titulo).slice(0, 100);
-    $('#texto').value = String(r.texto || '');
+    return { titulo: String(r.titulo).slice(0, 100), texto: String(r.texto || '') };
+  } finally { sesion.destroy(); }
+}
+
+// En la pantalla Nuevo: todavía no hay transcripción, así que usa los datos originales (si se pidió) y lo que se escribió.
+$('#ia-generar').addEventListener('click', async () => {
+  const est = $('#ia-estado'), btn = $('#ia-generar');
+  const perfil = perfilPorId(perfilNuevo) || {};
+  const tema = [$('#titulo').value.trim(), $('#texto').value.trim()].filter(Boolean).join('\n');
+  const url = $('#url').value.trim();
+  btn.disabled = true;
+  try {
+    let original = null;
+    if ($('#op-original').checked && url) {
+      est.textContent = 'Leyendo el título y la descripción originales…';
+      try { original = await api('/api/info?url=' + encodeURIComponent(url)); } catch (e) { est.textContent = 'No pude leer los datos originales (' + e.message + '). Sigo sin ellos.'; }
+    }
+    if (!tema && !(original && (original.titulo || original.descripcion))) {
+      est.textContent = 'Escribí arriba de qué trata el video, o usá "Procesar y ver previsualización" para que la IA use lo que se dice en el video.'; return;
+    }
+    const r = await redactarConIA({ perfil, tema, original, url }, (t) => { est.textContent = t; });
+    $('#titulo').value = r.titulo; $('#texto').value = r.texto;
     est.textContent = 'Listo. Revisalo y cambiá lo que quieras antes de pasar el video.';
   } catch (err) { est.textContent = 'No se pudo escribir con la IA: ' + err.message; }
   finally { btn.disabled = false; }
+});
+
+// En la previsualización: ya hay transcripción y datos originales del video.
+$('#lista').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-ia]');
+  if (!b) return;
+  const id = b.dataset.ia, t = estado.trabajos.find((x) => x.id === id);
+  if (!t) return;
+  const est = $(`[data-iaest="${id}"]`);
+  const usarT = $(`[data-iat="${id}"]`).checked, usarO = $(`[data-iao="${id}"]`).checked;
+  const perfil = perfilPorId(t.perfil) || {};
+  b.disabled = true; editando = true;
+  try {
+    const r = await redactarConIA({
+      perfil, transcripcion: usarT ? t.transcripcion : '',
+      original: usarO ? { titulo: t.titulo_fuente, descripcion: t.texto_fuente } : null, url: t.url,
+    }, (x) => { est.textContent = x; });
+    $(`[data-c="titulo"][data-id="${id}"]`).value = r.titulo;
+    $(`[data-c="texto"][data-id="${id}"]`).value = r.texto;
+    await api(`/api/trabajo/${id}/texto`, { titulo: r.titulo, texto: r.texto });
+    est.textContent = 'Listo. Revisalo y cambiá lo que quieras.';
+  } catch (err) { est.textContent = 'No se pudo escribir con la IA: ' + err.message; }
+  finally { b.disabled = false; editando = false; }
 });

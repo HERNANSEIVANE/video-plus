@@ -246,6 +246,15 @@ def procesar(tid):
                 ruta = os.path.join(SUBIDAS, t['archivo'])
                 if not os.path.exists(ruta):
                     raise RuntimeError('No encuentro el archivo subido.')
+            if o.get('transcribir') and not buscar(tid).get('transcripcion') and proceso.sondear(ruta).get('audio'):
+                actualizar(tid, estado='editando', error='', paso='Transcribiendo el audio')
+                try:
+                    actualizar(tid, transcripcion=proceso.transcribir(ruta, float(o.get('inicio') or 0), float(o.get('fin') or 0), carpeta)[:20000],
+                               transcripcion_error='')
+                except Exception as e:
+                    log(tid, 'transcripción', traceback.format_exc())
+                    actualizar(tid, transcripcion='', transcripcion_error=str(e)[:300])
+                actualizar(tid, paso='')
             lg = p['logo']
             infos = dict(buscar(tid).get('infos') or {})
             for i, f in enumerate(hacen_falta, 1):
@@ -467,6 +476,15 @@ class H(BaseHTTPRequestHandler):
                 return self.json(404, {'error': 'no existe'})
             if ruta == '/robots.txt':
                 return self.html(200, 'User-agent: *\nDisallow: /\n')
+            if ruta == '/api/info':
+                url = (q.get('url') or [''])[0].strip()
+                if not re.match(r'https?://', url):
+                    return self.json(400, {'error': 'Pegá un enlace válido.'})
+                try:
+                    titulo, desc = proceso.info_url(url, COOKIES)
+                except Exception as e:
+                    return self.json(400, {'error': 'No pude leer los datos del video: ' + str(e)[:200]})
+                return self.json(200, {'titulo': titulo, 'descripcion': desc[:3000]})
             if ruta == '/api/estado':
                 ts = [t for t in trabajos() if t['estado'] != 'borrado']
                 ts.sort(key=lambda t: t['creado'], reverse=True)
@@ -674,7 +692,8 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         t = {'id': tid, 'creado': time.time(), 'usuario': self.usuario(), 'url': url, 'archivo': archivo,
              'nombre_archivo': d.get('nombre_archivo', ''), 'perfil': p['id'], 'perfil_nombre': p['nombre'],
              'estado': 'en_cola', 'error': '',
-             'opciones': {k: d.get(k) for k in ('formatos', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar')},
+             'opciones': {k: d.get(k) for k in ('formatos', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar',
+                                                  'transcribir', 'usar_original')},
              'redes': {r: {'estado': 'pendiente'} for r in rs}}
         with candado:
             ts = _leer(TRABAJOS, [])

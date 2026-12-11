@@ -1,5 +1,5 @@
 # Descarga y edición de videos (yt-dlp + ffmpeg de imageio-ffmpeg).
-import os, re, subprocess
+import os, re, subprocess, threading
 
 import imageio_ffmpeg
 import yt_dlp
@@ -140,3 +140,49 @@ def acortar(entrada, salida, segundos):
     if p.returncode != 0:
         raise RuntimeError('ffmpeg falló al acortar: ' + p.stderr.strip()[-400:])
     return salida
+
+
+# ---------- Datos originales y transcripción ----------
+def info_url(url, cookies=None):
+    """Título y descripción del video original, sin descargarlo."""
+    opciones = {'noplaylist': True, 'quiet': True, 'no_warnings': True, 'skip_download': True}
+    if cookies and os.path.exists(cookies):
+        opciones['cookiefile'] = cookies
+    with yt_dlp.YoutubeDL(opciones) as ydl:
+        info = ydl.extract_info(url, download=False)
+    titulo = (info.get('title') or '').strip()
+    if titulo.lower().startswith('video by ') or titulo.lower() == 'video':
+        titulo = ''
+    return titulo, (info.get('description') or '').strip()
+
+
+_modelo = None
+_candado_modelo = threading.Lock()
+
+
+def transcribir(ruta, inicio=0.0, fin=0.0, carpeta=None):
+    """Transcribe el audio (solo el tramo elegido) con faster-whisper, en el equipo. Devuelve el texto."""
+    global _modelo
+    carpeta = carpeta or os.path.dirname(ruta)
+    wav = os.path.join(carpeta, 'audio_transcripcion.wav')
+    cmd = [FFMPEG, '-y', '-hide_banner', '-loglevel', 'error']
+    if inicio and inicio > 0:
+        cmd += ['-ss', str(inicio)]
+    if fin and fin > (inicio or 0):
+        cmd += ['-to', str(fin)]
+    cmd += ['-i', ruta, '-vn', '-ac', '1', '-ar', '16000', wav]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=SIN_VENTANA)
+    if r.returncode != 0 or not os.path.exists(wav):
+        raise RuntimeError('No se pudo sacar el audio del video.')
+    try:
+        with _candado_modelo:
+            if _modelo is None:
+                from faster_whisper import WhisperModel
+                _modelo = WhisperModel('small', device='cpu', compute_type='int8')
+        segmentos, _ = _modelo.transcribe(wav, vad_filter=True, beam_size=1)
+        return ' '.join(sg.text.strip() for sg in segmentos).strip()
+    finally:
+        try:
+            os.remove(wav)
+        except OSError:
+            pass
