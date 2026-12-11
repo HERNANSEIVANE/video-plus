@@ -239,7 +239,7 @@ function dibujarLista() {
         <label>Texto<textarea data-c="texto" data-id="${t.id}" rows="5">${esc(o.texto || t.texto_fuente || '')}</textarea></label>
         <label>Hashtags (los del perfil, podés cambiarlos)<input data-c="hashtags" data-id="${t.id}" value="${esc(o.hashtags || '')}"></label>
         ${o.derechos ? '' : `<label class="check"><input type="checkbox" data-der="${t.id}"> Tengo derechos o permiso del autor para usar y republicar este video.</label>`}
-        <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con la IA del navegador</button>
+        <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con IA</button>
           <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
           <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label>
           <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small></div>
@@ -678,6 +678,16 @@ async function redactarConIA({ perfil, tema, original, transcripcion, url }, avi
   return { titulo: titulo.slice(0, 100), texto };
 }
 
+// Escribe con la IA de esta computadora (el servidor usa Ollama); si no está, usa la de Chrome.
+async function redactar(pedido, datosChrome, aviso) {
+  aviso('Escribiendo con la IA de esta computadora… puede tardar uno o dos minutos.');
+  try { return await api('/api/redactar', pedido); }
+  catch (e) {
+    if (/Ollama/.test(e.message) && typeof LanguageModel !== 'undefined') { aviso('Sin la IA de esta computadora; uso la de Chrome (escribe peor).'); return redactarConIA(datosChrome, aviso); }
+    throw e;
+  }
+}
+
 // En la pantalla Nuevo: todavía no hay transcripción, así que usa los datos originales (si se pidió) y lo que se escribió.
 $('#ia-generar').addEventListener('click', async () => {
   const est = $('#ia-estado'), btn = $('#ia-generar');
@@ -694,7 +704,8 @@ $('#ia-generar').addEventListener('click', async () => {
     if (!tema && !(original && (original.titulo || original.descripcion))) {
       est.textContent = 'Escribí arriba de qué trata el video, o usá "Procesar y ver previsualización" para que la IA use lo que se dice en el video.'; return;
     }
-    const r = await redactarConIA({ perfil, tema, original, url }, (t) => { est.textContent = t; });
+    const r = await redactar({ perfil: perfilNuevo, notas: tema, usar_original: !!original, original_titulo: original ? original.titulo : '', original_descripcion: original ? original.descripcion : '' },
+      { perfil, tema, original, url }, (t) => { est.textContent = t; });
     $('#titulo').value = r.titulo; $('#texto').value = r.texto;
     est.textContent = 'Listo. Revisalo y cambiá lo que quieras antes de pasar el video.';
   } catch (err) { est.textContent = 'No se pudo escribir con la IA: ' + err.message; }
@@ -712,7 +723,7 @@ $('#lista').addEventListener('click', async (e) => {
   const perfil = perfilPorId(t.perfil) || {};
   b.disabled = true; editando = true;
   try {
-    const r = await redactarConIA({
+    const r = await redactar({ perfil: t.perfil, trabajo: id, usar_transcripcion: usarT, usar_original: usarO }, {
       perfil, transcripcion: usarT ? t.transcripcion : '',
       original: usarO ? { titulo: t.titulo_fuente, descripcion: t.texto_fuente } : null, url: t.url,
     }, (x) => { est.textContent = x; });

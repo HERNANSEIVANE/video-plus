@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import proceso
 import redes
+import ia
 
 PUERTO = 8780
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -82,6 +83,10 @@ def perfil_nuevo(nombre, base=None):
         for k in ('logo', 'hashtags', 'por_red', 'instr_titulo', 'instr_texto'):
             p[k] = json.loads(json.dumps(base.get(k) if base.get(k) is not None else ''))
     return p
+
+
+def c_modelo_ia():
+    return (_leer(CONFIG, {}) or {}).get('modelo_ia') or ia.MODELO_DEF
 
 
 def cfg():
@@ -643,6 +648,27 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
                 aid = secrets.token_hex(8) + ext
                 self.guardar_cuerpo(os.path.join(SUBIDAS, aid), 1_500_000_000)
                 return self.json(200, {'archivo': aid, 'nombre': nombre})
+            if ruta == '/api/redactar':
+                d = self.cuerpo_json()
+                p = perfil(cfg(), d.get('perfil') or '')
+                if not p:
+                    return self.json(400, {'error': 'Elegí un perfil.'})
+                pedido = {'instr_titulo': p.get('instr_titulo', ''), 'instr_texto': p.get('instr_texto', '')}
+                t = buscar(d.get('trabajo') or '') if d.get('trabajo') else None
+                if d.get('usar_transcripcion') and t:
+                    pedido['transcripcion'] = t.get('transcripcion', '')
+                if d.get('usar_original'):
+                    if t:
+                        pedido['original_titulo'], pedido['original_descripcion'] = t.get('titulo_fuente', ''), t.get('texto_fuente', '')
+                    else:
+                        pedido['original_titulo'], pedido['original_descripcion'] = d.get('original_titulo', ''), d.get('original_descripcion', '')
+                pedido['notas'] = (d.get('notas') or '')
+                try:
+                    titulo, texto = ia.redactar(pedido, c_modelo_ia())
+                except Exception as e:
+                    log('redactar', traceback.format_exc())
+                    return self.json(400, {'error': str(e)[:300]})
+                return self.json(200, {'titulo': titulo, 'texto': texto})
             if ruta == '/api/trabajo':
                 return self.nuevo_trabajo(self.cuerpo_json())
             m = re.fullmatch(r'/api/trabajo/(\w+)/(aprobar|reintentar|borrar|texto)', ruta)
