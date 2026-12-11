@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Plus",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Toma un video de la página que estás viendo o de un enlace, lo adapta y lo publica en Instagram, Facebook, YouTube, TikTok, LinkedIn y X.",
   "icons": { "16": "iconos/icono16.png", "32": "iconos/icono32.png", "48": "iconos/icono48.png", "128": "iconos/icono128.png" },
   "action": {

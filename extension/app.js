@@ -169,6 +169,7 @@ function redesDe(soloPrevia) {
 async function enviarVideo(soloPrevia) {
   const msg = $('#msg-nuevo');
   msg.className = 'msg'; msg.textContent = '';
+  if (!$('#derechos').checked) { msg.className = 'msg error'; msg.textContent = 'Confirmá que tenés derechos o permiso del autor para usar el video (casilla del paso 1).'; toast(msg.textContent); $('#derechos').scrollIntoView({ block: 'center' }); return; }
   const d = {
     perfil: perfilNuevo,
     url: $('#url').value.trim(), archivo: archivoSubido?.archivo || '', nombre_archivo: archivoSubido?.nombre || '',
@@ -196,6 +197,17 @@ $('#enviar').addEventListener('click', () => enviarVideo(false));
 $('#previa').addEventListener('click', () => enviarVideo(true));
 
 // ====================== PUBLICACIONES ======================
+const marcasLista = {}; // casillas de las tarjetas (derechos, qué usa la IA): sobreviven a que la lista se redibuje sola
+$('#lista').addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.type === 'checkbox' && (el.dataset.der || el.dataset.iat || el.dataset.iao)) marcasLista[`${el.dataset.der ? 'd' : el.dataset.iat ? 't' : 'o'}${el.dataset.der || el.dataset.iat || el.dataset.iao}`] = el.checked;
+});
+function restaurarMarcas() {
+  $$('#lista input[type=checkbox]').forEach((el) => {
+    const k = el.dataset.der ? 'd' + el.dataset.der : el.dataset.iat ? 't' + el.dataset.iat : el.dataset.iao ? 'o' + el.dataset.iao : null;
+    if (k && k in marcasLista && !el.disabled) el.checked = marcasLista[k];
+  });
+}
 function dibujarLista() {
   const sel = $('#filtro-perfil');
   const actual = sel.value;
@@ -247,6 +259,7 @@ function dibujarLista() {
       ${t.error ? `<p class="msg error">${esc(t.error)}</p>` : ''}
       ${revision}<div class="filas-redes">${filas}</div><div class="acciones">${acciones}</div></div>`;
   }).join('');
+  restaurarMarcas();
 }
 $('#filtro-perfil').addEventListener('change', dibujarLista);
 

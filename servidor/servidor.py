@@ -684,7 +684,7 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         rs = [r for r in d.get('redes') or [] if r in REDES]
         if not rs:
             return self.json(400, {'error': 'Elegí al menos una red.'})
-        if not d.get('derechos') and not d.get('previa'):
+        if not d.get('derechos'):
             return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
         pedidos = d.get('formatos') if isinstance(d.get('formatos'), dict) else {}
         d['formatos'] = {r: pedidos.get(r) if pedidos.get(r) in proceso.FORMATOS else p['por_red'][r]['formato']
