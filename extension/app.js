@@ -230,7 +230,7 @@ function dibujarLista() {
         <div class="ia-fila"><button type="button" class="sec" data-ia="${t.id}">Escribir con la IA del navegador</button>
           <label class="check"><input type="checkbox" data-iat="${t.id}" ${t.transcripcion ? 'checked' : 'disabled'}> Transcripción</label>
           <label class="check"><input type="checkbox" data-iao="${t.id}" ${o.usar_original === false ? '' : 'checked'}> Título y descripción originales</label>
-          <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? 'No se pudo transcribir: ' + esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small></div>
+          <small data-iaest="${t.id}">${t.transcripcion ? '' : (t.transcripcion_error ? esc(t.transcripcion_error) : 'Este video no tiene transcripción (se pide al procesarlo, en el paso 3).')}</small></div>
         ${t.titulo_fuente || t.texto_fuente ? `<details><summary>Título y descripción originales</summary><p><b>${esc(t.titulo_fuente || '')}</b></p><p class="det" style="white-space:pre-wrap">${esc(t.texto_fuente || '')}</p></details>` : ''}
         ${t.transcripcion ? `<details><summary>Transcripción del video</summary><p class="det" style="white-space:pre-wrap">${esc(t.transcripcion)}</p></details>` : ''}</div></div>`;
     }
@@ -603,36 +603,66 @@ setInterval(() => { if (!document.hidden && location.hash !== '#perfiles' && loc
 // ---------- Escribir título y texto con la IA del navegador (Gemini Nano, sin enviar nada a internet) ----------
 const recortar = (t, n) => (t.length > n ? t.slice(0, n) + '…' : t);
 
+// Quita de las instrucciones del perfil el bloque "Formato de salida": el formato lo arma el programa.
+const sinFormatoDeSalida = (t) => (t || '').split(/\n\s*formato de salida/i)[0].trim();
+
+// Errores de voseo que comete seguido la IA chica: "protegéte" -> "protegete", "fijáte" -> "fijate".
+function arreglarVoseo(t) {
+  return t.replace(/\b([A-Za-zÁÉÍÓÚáéíóúñÑ]{3,})([áéí])(te|se)\b/g, (m, a, v, c) => a + { á: 'a', é: 'e', í: 'i' }[v] + c);
+}
+
+const REGLAS_FIJAS = 'Escribís en castellano rioplatense con voseo y con ortografía impecable: tildes bien puestas y palabras bien escritas. '
+  + 'Voseo correcto: mirá, fijate, entrená, protegete, conocé, vení, hacé, decí, probá, sumate, animate, seguí, comentá. '
+  + 'Incorrecto (no lo uses): protegéte, fijáte, conozé, tú, mira, haz, entrena, descubre. '
+  + 'No ves el video: usá solo lo que está en la transcripción, el título y la descripción originales y las notas. '
+  + 'No inventes hechos, nombres, armas ni lugares; si falta información, hablá en general de combate y defensa sin afirmar nada que no conste. '
+  + 'Respondés solo con JSON, sin saludos ni aclaraciones.';
+
 // Devuelve { titulo, texto } o lanza un error con un mensaje en castellano. aviso(texto) muestra el avance.
+// Hace dos pedidos cortos (título y después texto), cada uno con sus propias instrucciones: a la IA chica le cuesta seguir muchas reglas juntas.
 async function redactarConIA({ perfil, tema, original, transcripcion, url }, aviso) {
   if (typeof LanguageModel === 'undefined') throw new Error('Este Chrome no tiene la IA del navegador. Hace falta Chrome 138 o más nuevo con la IA integrada activada.');
   const opc = { expectedInputs: [{ type: 'text', languages: ['es'] }], expectedOutputs: [{ type: 'text', languages: ['es'] }] };
   const disp = await LanguageModel.availability(opc);
   if (disp === 'unavailable') throw new Error('La IA del navegador no está disponible en esta computadora.');
   aviso(disp === 'available' ? 'Escribiendo…' : 'Descargando la IA del navegador (una sola vez)…');
-  const sesion = await LanguageModel.create({
-    ...opc,
-    monitor(m) { m.addEventListener('downloadprogress', (e) => aviso('Descargando la IA del navegador: ' + Math.round(e.loaded * 100) + ' %')); },
-    initialPrompts: [{ role: 'system', content: 'Sos quien redacta las publicaciones de videos en redes sociales. Escribís en castellano rioplatense y no inventás datos que no estén en lo que te dan. Respondés solo con JSON.' }],
-  });
-  try {
-    const partes = [
-      'Redactá el título y el texto de la publicación de un video.',
-      perfil.instr_titulo ? 'Instrucciones para el título: ' + perfil.instr_titulo : 'Título: corto y claro.',
-      perfil.instr_texto ? 'Instrucciones para el texto: ' + perfil.instr_texto : 'Texto: breve y claro.',
-      'No incluyas hashtags (se agregan aparte).',
-      transcripcion ? 'Lo que se dice en el video (transcripción):\n' + recortar(transcripcion, 3500) : '',
-      original && original.titulo ? 'Título original del video: ' + recortar(original.titulo, 200) : '',
-      original && original.descripcion ? 'Descripción original del video:\n' + recortar(original.descripcion, 1200) : '',
-      tema ? 'Ideas o notas de la persona:\n' + recortar(tema, 800) : '',
-      url ? 'Enlace del video: ' + url : '',
-    ].filter(Boolean);
-    const esquema = { type: 'object', properties: { titulo: { type: 'string' }, texto: { type: 'string' } }, required: ['titulo', 'texto'] };
-    const crudo = await sesion.prompt(partes.join('\n\n'), { responseConstraint: esquema });
-    let r; try { r = JSON.parse(crudo); } catch { const m = crudo.match(/\{[\s\S]*\}/); r = m ? JSON.parse(m[0]) : null; }
-    if (!r || !r.titulo) throw new Error('La IA no devolvió un resultado que se pueda usar.');
-    return { titulo: String(r.titulo).slice(0, 100), texto: String(r.texto || '') };
-  } finally { sesion.destroy(); }
+  let ajustes = {};
+  try { const pr = await LanguageModel.params(); ajustes = { temperature: Math.min(0.4, pr.maxTemperature || 0.4), topK: pr.defaultTopK || 3 }; } catch { /* usa los valores de Chrome */ }
+  const material = [
+    transcripcion ? 'Lo que se dice en el video (transcripción):\n' + recortar(transcripcion, 3500) : '',
+    original && original.titulo ? 'Título original del video: ' + recortar(original.titulo, 200) : '',
+    original && original.descripcion ? 'Descripción original del video:\n' + recortar(original.descripcion, 1200) : '',
+    tema ? 'Ideas o notas de la persona:\n' + recortar(tema, 800) : '',
+    url ? 'Enlace del video: ' + url : '',
+  ].filter(Boolean).join('\n\n');
+
+  async function pedir(sistema, consulta, campo) {
+    const sesion = await LanguageModel.create({
+      ...opc, ...ajustes,
+      monitor(m) { m.addEventListener('downloadprogress', (e) => aviso('Descargando la IA del navegador: ' + Math.round(e.loaded * 100) + ' %')); },
+      initialPrompts: [{ role: 'system', content: sistema }],
+    });
+    try {
+      const esquema = { type: 'object', properties: { [campo]: { type: 'string' } }, required: [campo] };
+      const crudo = await sesion.prompt(consulta, { responseConstraint: esquema });
+      let r; try { r = JSON.parse(crudo); } catch { const m = crudo.match(/\{[\s\S]*\}/); r = m ? JSON.parse(m[0]) : null; }
+      if (!r || !String(r[campo] || '').trim()) throw new Error('La IA no devolvió un resultado que se pueda usar.');
+      return arreglarVoseo(String(r[campo]).trim());
+    } finally { sesion.destroy(); }
+  }
+
+  aviso('Escribiendo el título…');
+  const itit = sinFormatoDeSalida(perfil.instr_titulo) || 'Título corto, claro y con gancho.';
+  const titulo = (await pedir(
+    REGLAS_FIJAS + '\n\nTu tarea: escribir SOLO el título de la publicación de un video. No incluyas hashtags.\nInstrucciones para el título:\n' + itit,
+    material + '\n\nEscribí el título. Devolvé {"titulo": "..."}.', 'titulo')).replace(/^["“]|["”]$/g, '');
+  aviso('Escribiendo el texto…');
+  const itex = sinFormatoDeSalida(perfil.instr_texto) || 'Texto breve y claro.';
+  const texto = await pedir(
+    REGLAS_FIJAS + '\n\nTu tarea: escribir SOLO el texto (descripción) de la publicación de un video. No incluyas hashtags ni el título. '
+      + 'Ignorá cualquier formato de salida que figure en las instrucciones: devolvé solo el texto.\nInstrucciones para el texto:\n' + itex,
+    'Título elegido: ' + titulo + '\n\n' + material + '\n\nEscribí el texto. Devolvé {"texto": "..."}.', 'texto');
+  return { titulo: titulo.slice(0, 100), texto };
 }
 
 // En la pantalla Nuevo: todavía no hay transcripción, así que usa los datos originales (si se pidió) y lo que se escribió.

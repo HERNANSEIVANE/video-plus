@@ -249,8 +249,9 @@ def procesar(tid):
             if o.get('transcribir') and not buscar(tid).get('transcripcion') and proceso.sondear(ruta).get('audio'):
                 actualizar(tid, estado='editando', error='', paso='Transcribiendo el audio')
                 try:
-                    actualizar(tid, transcripcion=proceso.transcribir(ruta, float(o.get('inicio') or 0), float(o.get('fin') or 0), carpeta)[:20000],
-                               transcripcion_error='')
+                    texto_t = proceso.transcribir(ruta, float(o.get('inicio') or 0), float(o.get('fin') or 0), carpeta)[:20000]
+                    actualizar(tid, transcripcion=texto_t,
+                               transcripcion_error='' if texto_t else 'No se escuchó voz en el audio del video (puede ser solo música).')
                 except Exception as e:
                     log(tid, 'transcripción', traceback.format_exc())
                     actualizar(tid, transcripcion='', transcripcion_error=str(e)[:300])
