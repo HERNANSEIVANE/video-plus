@@ -143,3 +143,11 @@ def mejorar(d, modelo=MODELO_DEF):
                   'Ignorá cualquier formato de salida de las instrucciones: devolvé solo el texto.' + destino + '\nInstrucciones para el texto:\n' + itex,
                   (material + '\n\n' if material else '') + 'Texto actual:\n' + d['texto_actual'] + '\n\nDevolvé el texto mejorado.', temperatura=0.2)
     return arreglar_voseo(titulo)[:100], arreglar_voseo(texto)
+
+
+def modelos_instalados():
+    """Nombres de los modelos que tiene Ollama (vacío si no está andando)."""
+    try:
+        return [m['name'] for m in requests.get(OLLAMA + '/api/tags', timeout=2).json().get('models', [])]
+    except Exception:
+        return []

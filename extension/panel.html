@@ -43,42 +43,26 @@
         <small id="estado-subida">Hasta 1,5 GB.</small>
       </label>
     </div>
-      <label class="check"><input id="derechos" type="checkbox"> Tengo derechos o permiso del autor para usar y republicar este video.</label>
   </div>
 
   <div class="tarjeta">
     <h2><span class="n">2</span> Cómo adaptarlo</h2>
-    <p class="sub">El formato se elige red por red, en el paso 4.</p>
+    <p class="sub">El formato se elige red por red, en el paso 3.</p>
     <div class="tres">
       <label>Desde (segundos)<input id="inicio" type="number" min="0" step="0.5" placeholder="0"></label>
       <label>Hasta (segundos)<input id="fin" type="number" min="0" step="0.5" placeholder="hasta el final"></label>
     </div>
+    <label class="check"><input id="op-transcribir" type="checkbox" checked> Sacar la transcripción del audio (la IA la puede usar; se hace en esta computadora)</label>
     <p id="logo-aviso" class="sub"></p>
     <div class="fila"><button id="previa" class="sec">Procesar y ver previsualización</button>
       <small>Procesa el video con estos tiempos y el logo del perfil, y lo ves antes de publicar.</small></div>
   </div>
 
   <div class="tarjeta">
-    <h2><span class="n">3</span> Título y texto</h2>
-    <label>Título <small>(YouTube, Facebook y LinkedIn). Vacío = el del video original.</small>
-      <input id="titulo" maxlength="100"></label>
-    <label>Texto de la publicación <small>Vacío = la descripción del video original.</small>
-      <textarea id="texto" rows="4"></textarea></label>
-    <p class="sub">Qué usa la IA para escribir (además de las instrucciones del perfil):</p>
-    <label class="check"><input id="op-transcribir" type="checkbox" checked> La transcripción del video (se saca al procesarlo, en esta computadora)</label>
-    <label class="check"><input id="op-original" type="checkbox" checked> El título y la descripción originales del video</label>
-    <div class="ia-fila">
-      <button type="button" id="ia-generar" class="sec">Escribir con IA</button>
-      <small id="ia-estado">Escribe con la IA de esta computadora (sin enviar nada a internet). Con la transcripción, usá primero "Procesar y ver previsualización".</small>
-    </div>
-    <p class="hash-perfil">Hashtags del perfil: <b id="hash-perfil">—</b> <small>(se agregan solos; se cambian en Perfiles)</small></p>
-    <small>X corta el texto en 280 caracteres. Si el video dura más de 2:20, a X se sube solo el comienzo.</small>
-  </div>
-
-  <div class="tarjeta">
-    <h2><span class="n">4</span> Dónde publicarlo y en qué formato</h2>
+    <h2><span class="n">3</span> Dónde publicarlo y en qué formato</h2>
     <div class="redes" id="redes-elegir"></div>
     <label class="check"><input id="revisar" type="checkbox"> Revisar el video antes de publicar</label>
+    <p class="sub">Sin revisar, sale con el título y la descripción originales del video. Revisándolo, ponés el título, el texto y los hashtags de cada red con ayuda de la IA.</p>
     <button id="enviar" class="principal">Pasar video</button>
     <p id="msg-nuevo" class="msg"></p>
   </div>

@@ -492,6 +492,8 @@ class H(BaseHTTPRequestHandler):
                 return self.json(404, {'error': 'no existe'})
             if ruta == '/robots.txt':
                 return self.html(200, 'User-agent: *\nDisallow: /\n')
+            if ruta == '/api/modelos':
+                return self.json(200, {'modelos': ia.modelos_instalados(), 'predeterminado': c_modelo_ia()})
             if ruta == '/api/info':
                 url = (q.get('url') or [''])[0].strip()
                 if not re.match(r'https?://', url):
@@ -673,15 +675,16 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
                     else:
                         pedido['original_titulo'], pedido['original_descripcion'] = d.get('original_titulo', ''), d.get('original_descripcion', '')
                 pedido['notas'] = (d.get('notas') or '')
+                modelo_pedido = d.get('modelo') if re.fullmatch(r'[\w.:/\-]{1,80}', d.get('modelo') or '') else c_modelo_ia()
                 if d.get('red') in REDES:
                     pedido['red'] = NOMBRE_RED[d['red']]
                     pedido['limite'] = redes.TOPE_TEXTO[d['red']]
                 try:
                     if d.get('modo') == 'mejorar':
                         pedido['titulo_actual'], pedido['texto_actual'] = d.get('titulo_actual') or '', d.get('texto_actual') or ''
-                        titulo, texto = ia.mejorar(pedido, c_modelo_ia())
+                        titulo, texto = ia.mejorar(pedido, modelo_pedido)
                     else:
-                        titulo, texto = ia.redactar(pedido, c_modelo_ia())
+                        titulo, texto = ia.redactar(pedido, modelo_pedido)
                 except Exception as e:
                     log('redactar', traceback.format_exc())
                     return self.json(400, {'error': str(e)[:300]})
@@ -727,8 +730,6 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         rs = [r for r in d.get('redes') or [] if r in REDES]
         if not rs:
             return self.json(400, {'error': 'Elegí al menos una red.'})
-        if not d.get('derechos'):
-            return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
         pedidos = d.get('formatos') if isinstance(d.get('formatos'), dict) else {}
         d['formatos'] = {r: pedidos.get(r) if pedidos.get(r) in proceso.FORMATOS else p['por_red'][r]['formato']
                          for r in rs}
@@ -737,7 +738,7 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
              'nombre_archivo': d.get('nombre_archivo', ''), 'perfil': p['id'], 'perfil_nombre': p['nombre'],
              'estado': 'en_cola', 'error': '',
              'opciones': {k: d.get(k) for k in ('formatos', 'inicio', 'fin', 'logo', 'titulo', 'texto', 'hashtags', 'revisar',
-                                                  'transcribir', 'usar_original', 'derechos')},
+                                                  'transcribir', 'usar_original')},
              'redes': {r: {'estado': 'pendiente'} for r in rs}}
         with candado:
             ts = _leer(TRABAJOS, [])
@@ -778,12 +779,6 @@ h1{{font-size:22px}} a{{color:#2880d2}}</style></head><body><h1>{titulo}</h1>{te
         if que == 'aprobar':
             if t['estado'] != 'para_revisar':
                 return self.json(400, {'error': 'No está esperando aprobación.'})
-            d = self.cuerpo_json()
-            if not t['opciones'].get('derechos'):
-                if not d.get('derechos'):
-                    return self.json(400, {'error': 'Confirmá que tenés derechos o permiso para republicar el video.'})
-                t['opciones']['derechos'] = True
-                actualizar(tid, opciones=t['opciones'])
             actualizar(tid, aprobado=True, estado='en_cola')
             cola.put(tid)
             return self.json(200, {'ok': True})
